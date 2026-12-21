@@ -93,6 +93,8 @@ fun SettingsScreen(vm: AppViewModel, me: Member) {
             )
         }
 
+        UpdateCard(vm, version)
+
         SettingCard("🚪 الحساب") {
             BigButton("خروج من العيلة", { logoutAsk = true }, Modifier.fillMaxWidth(), brush = SosBrush, height = 50.dp, fontSize = 16)
         }
@@ -234,5 +236,29 @@ private fun PermRow(
                 BigButton(button, onClick, Modifier.fillMaxWidth(), height = 46.dp, fontSize = 15, enabled = enabled)
             }
         }
+    }
+}
+
+@Composable
+private fun UpdateCard(vm: AppViewModel, version: String) {
+    val update by vm.update.collectAsState()
+    val status by vm.updateStatus.collectAsState()
+    val progress by vm.updateProgress.collectAsState()
+    SettingCard("🔄 التحديثات") {
+        Text("النسخة الحالية: v$version", color = Soft, fontSize = 14.sp)
+        val u = update
+        if (u != null) {
+            Text("🆕 في نسخة جديدة: v${u.version}", color = Violet, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+            val p = progress
+            if (p != null) {
+                LinearProgressIndicator(progress = { p / 100f }, modifier = Modifier.fillMaxWidth(), color = Violet)
+                Text("جاري التنزيل… $p%", color = Soft, fontSize = 13.sp)
+            } else {
+                BigButton("⬇️ نزّل وثبّت", { vm.downloadAndInstall() }, Modifier.fillMaxWidth(), brush = TealBrush, height = 50.dp, fontSize = 16)
+            }
+        } else {
+            BigButton("🔎 دوّر على تحديث", { vm.checkUpdate(true) }, Modifier.fillMaxWidth(), height = 50.dp, fontSize = 16)
+        }
+        status?.let { Text(it, color = Ink, fontSize = 13.sp) }
     }
 }

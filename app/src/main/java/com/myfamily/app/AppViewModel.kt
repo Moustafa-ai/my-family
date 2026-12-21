@@ -40,9 +40,50 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val error = MutableStateFlow<String?>(null)
     val permsDone = MutableStateFlow(Prefs.permsDone(ctx))
 
+    val update = MutableStateFlow<Updater.Info?>(null)
+    val updateStatus = MutableStateFlow<String?>(null)
+    val updateProgress = MutableStateFlow<Int?>(null)
+
     private val jobs = mutableListOf<Job>()
 
-    init { if (authed.value) startListening() }
+    init {
+        if (authed.value) {
+            startListening()
+            checkUpdate(false)
+        }
+    }
+
+    // ---------- التحديث ----------
+    fun checkUpdate(manual: Boolean) {
+        if (manual) updateStatus.value = "بدوّر على تحديث…"
+        viewModelScope.launch {
+            try {
+                val i = Updater.check(ctx)
+                update.value = i
+                if (manual) updateStatus.value = if (i == null) "✅ إنت على آخر نسخة" else null
+            } catch (e: Exception) {
+                if (manual) updateStatus.value = "⚠️ ${e.message ?: "مفيش اتصال"}"
+            }
+        }
+    }
+
+    fun downloadAndInstall() {
+        val i = update.value ?: return
+        updateProgress.value = 0
+        updateStatus.value = null
+        viewModelScope.launch {
+            try {
+                val f = Updater.download(ctx, i) { updateProgress.value = it }
+                updateProgress.value = null
+                if (!Updater.install(ctx, f)) {
+                    updateStatus.value = "اسمح للتطبيق بالتثبيت من الشاشة اللي اتفتحت، وارجع اضغط \"نزّل وثبّت\" تاني."
+                }
+            } catch (e: Exception) {
+                updateProgress.value = null
+                updateStatus.value = "⚠️ ${e.message ?: "فشل التنزيل"}"
+            }
+        }
+    }
 
     private fun startListening() {
         jobs.forEach { it.cancel() }
@@ -68,6 +109,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Prefs.setCode(ctx, c)
                 authed.value = true
                 startListening()
+                checkUpdate(false)
             } catch (e: Exception) {
                 error.value = friendly(e, create)
             } finally {

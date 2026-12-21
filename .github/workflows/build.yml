@@ -68,11 +68,6 @@ jobs:
         run: |
           cp app/build/outputs/apk/release/app-release.apk "MyFamily-v${{ github.run_number }}.apk"
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MyFamily-apk
-          path: MyFamily-v${{ github.run_number }}.apk
-
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -34,6 +34,7 @@ fun ParentHome(vm: AppViewModel, me: Member) {
     val events by vm.events.collectAsState()
     val now = rememberNow()
     val ctx = LocalContext.current
+    val upd by vm.update.collectAsState()
     val others = members.filter { it.id != me.id }
     val inbox = events.filter { it.to == "parents" && it.from != me.id }.takeLast(5).reversed()
     val sos = inbox.firstOrNull { it.type == "sos" && now - it.ts < 60 * 60_000L }
@@ -54,6 +55,21 @@ fun ParentHome(vm: AppViewModel, me: Member) {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (upd != null) {
+                item {
+                    Card(
+                        onClick = { vm.screen.value = Screen.Settings },
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFE6E0FF)),
+                    ) {
+                        Text(
+                            "🆕 في نسخة جديدة من التطبيق (v${upd?.version}) — اضغط هنا للتحديث",
+                            color = VioletDark, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp,
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    }
+                }
+            }
             if (sos != null) {
                 item {
                     Card(
