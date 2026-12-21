@@ -1,0 +1,275 @@
+package com.myfamily.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.myfamily.app.AppViewModel
+import com.myfamily.app.Screen
+import com.myfamily.app.data.Member
+import com.myfamily.app.timeAgo
+import com.myfamily.app.toast
+
+// ====================== شاشة الأهل ======================
+@Composable
+fun ParentHome(vm: AppViewModel, me: Member) {
+    val members by vm.members.collectAsState()
+    val events by vm.events.collectAsState()
+    val now = rememberNow()
+    val ctx = LocalContext.current
+    val others = members.filter { it.id != me.id }
+    val inbox = events.filter { it.to == "parents" && it.from != me.id }.takeLast(5).reversed()
+    val sos = inbox.firstOrNull { it.type == "sos" && now - it.ts < 60 * 60_000L }
+
+    Column(Modifier.fillMaxSize()) {
+        GradientHeader {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(me.emoji, Color.White, 52.dp)
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text("أهلاً ${me.name} 👋", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("العيلة كلها في إيدك 💜", color = Color.White.copy(alpha = 0.92f), fontSize = 14.sp)
+                }
+            }
+        }
+        LazyColumn(
+            Modifier.weight(1f),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (sos != null) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFE3E6)),
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("🆘 ${sos.fromName} بعت استغاثة ${timeAgo(sos.ts, now)}", color = Red, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PillAction("🗺️ فين هو؟", Red, { vm.screen.value = Screen.Places(sos.from) }, Modifier.weight(1f))
+                                PillAction("📣 نادي عليه", Red, { vm.callMember(sos.from); toast(ctx, "اتنادى عليه 📣") }, Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+            val news = inbox.filter { it.type == "msg" }
+            if (news.isNotEmpty()) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        elevation = CardDefaults.cardElevation(2.dp),
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("📬 من الأولاد", fontWeight = FontWeight.ExtraBold, color = Ink, fontSize = 16.sp)
+                            news.forEach { e ->
+                                Text("• ${e.fromName}: ${e.text}  ·  ${timeAgo(e.ts, now)}", color = Ink, fontSize = 14.sp)
+                            }
+                        }
+                    }
+                }
+            }
+            if (others.isEmpty()) {
+                item {
+                    Text(
+                        "لسه مفيش أفراد تانيين. روح الإعدادات ⚙️ وضيف الأولاد.",
+                        color = Soft, modifier = Modifier.fillMaxWidth().padding(24.dp),
+                    )
+                }
+            }
+            items(others, key = { it.id }) { m ->
+                MemberRow(
+                    m, now,
+                    onChat = { vm.screen.value = Screen.Chat(m.id) },
+                    onCall = { vm.callMember(m.id); toast(ctx, "ناديت على ${m.name} 📣") },
+                    onMap = {
+                        if (m.hasLoc) vm.screen.value = Screen.Places(m.id)
+                        else toast(ctx, "مفيش موقع لـ ${m.name} لحد دلوقتي")
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MemberRow(m: Member, now: Long, onChat: () -> Unit, onCall: () -> Unit, onMap: () -> Unit) {
+    val c = m.composeColor()
+    Card(
+        shape = RoundedCornerShape(26.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(3.dp),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(m.emoji, c, 64.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(m.name, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Ink)
+                    Text(statusText(m, now), fontSize = 13.sp, color = Soft)
+                    Text(
+                        if (m.hasLoc) "📍 الموقع ${timeAgo(m.locTime, now)}" else "📍 مفيش موقع لسه",
+                        fontSize = 13.sp, color = Soft,
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillAction("💬 كلّمه", Violet, onChat, Modifier.weight(1f))
+                PillAction("📣 نادي", Pink, onCall, Modifier.weight(1f))
+                PillAction("🗺️ فين", Teal, onMap, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+// ====================== شاشة الأطفال ======================
+@Composable
+fun ChildHome(vm: AppViewModel, me: Member) {
+    val members by vm.members.collectAsState()
+    val now = rememberNow()
+    val ctx = LocalContext.current
+    val others = members.filter { it.id != me.id }
+    var showSos by remember { mutableStateOf(false) }
+    var showPin by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize()) {
+        GradientHeader {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(me.emoji, Color.White, 64.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("أهلاً يا ${me.name}! 👋", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("عيلتك بتحبك 💜", color = Color.White.copy(alpha = 0.95f), fontSize = 15.sp)
+                }
+                Box(
+                    Modifier.size(40.dp).background(Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp))
+                        .clickable { showPin = true },
+                    contentAlignment = Alignment.Center,
+                ) { Text("🔒", fontSize = 18.sp) }
+            }
+        }
+
+        val quick = listOf(
+            "🏠 وصلت البيت" to "🏠 أنا وصلت البيت",
+            "📍 أنا هنا" to "📍 أنا هنا",
+            "🍔 جعان" to "🍔 أنا جعان",
+            "🚗 تعالى خدني" to "🚗 تعالى خدني لو سمحت",
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(quick) { (label, text) ->
+                Surface(
+                    onClick = { vm.toParents(text); toast(ctx, "اتبعت لماما وبابا ✅") },
+                    shape = RoundedCornerShape(22.dp),
+                    color = Color.White,
+                    shadowElevation = 3.dp,
+                ) {
+                    Text(
+                        label, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = Violet,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                    )
+                }
+            }
+        }
+
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item(span = { GridItemSpan(2) }) {
+                BigButton(
+                    "👨‍👩‍👧‍👦 شات العيلة", { vm.screen.value = Screen.Chat("all") },
+                    Modifier.fillMaxWidth(), brush = TealBrush, height = 64.dp, fontSize = 20,
+                )
+            }
+            items(others, key = { it.id }) { m ->
+                ChildMemberCard(
+                    m, now,
+                    onChat = { vm.screen.value = Screen.Chat(m.id) },
+                    onCall = { vm.callMember(m.id); toast(ctx, "ناديت على ${m.name} 📣") },
+                    onMap = {
+                        if (m.hasLoc) vm.screen.value = Screen.Places(m.id)
+                        else toast(ctx, "مفيش موقع لـ ${m.name} لسه")
+                    },
+                )
+            }
+        }
+
+        BigButton(
+            "🆘 محتاج مساعدة", { showSos = true },
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
+            brush = SosBrush, height = 68.dp, fontSize = 22,
+        )
+    }
+
+    if (showSos) {
+        AlertDialog(
+            onDismissRequest = { showSos = false },
+            title = { Text("🆘 تبعت استغاثة؟", fontWeight = FontWeight.ExtraBold) },
+            text = { Text("هنبعت لماما وبابا إنك محتاج مساعدة ومكانك فين.") },
+            confirmButton = {
+                TextButton(onClick = { showSos = false; vm.sos(); toast(ctx, "اتبعت الاستغاثة 🆘") }) {
+                    Text("أيوه ابعت", color = Red, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+                }
+            },
+            dismissButton = { TextButton(onClick = { showSos = false }) { Text("لا", fontSize = 18.sp) } },
+        )
+    }
+    if (showPin) {
+        PinDialog(
+            title = "إعدادات الأهل",
+            check = vm::checkPin,
+            onDismiss = { showPin = false },
+            onOk = { showPin = false; vm.screen.value = Screen.Settings },
+        )
+    }
+}
+
+@Composable
+private fun ChildMemberCard(m: Member, now: Long, onChat: () -> Unit, onCall: () -> Unit, onMap: () -> Unit) {
+    val c = m.composeColor()
+    Card(
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(4.dp),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 16.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Avatar(m.emoji, c, 76.dp)
+            Spacer(Modifier.height(8.dp))
+            Text(m.name, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (m.online(now)) "🟢 متصل" else "⚪ بعيد", fontSize = 12.sp, color = Soft)
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RoundAction("💬", Violet.copy(alpha = 0.2f), onChat)
+                RoundAction("📣", Pink.copy(alpha = 0.25f), onCall)
+                RoundAction("🗺️", Teal.copy(alpha = 0.3f), onMap)
+            }
+        }
+    }
+}

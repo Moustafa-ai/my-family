@@ -1,0 +1,189 @@
+package com.myfamily.app
+
+import android.app.Application
+import android.content.Intent
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.FirebaseAuthWeakPasswordException
+import com.myfamily.app.data.FamilyEvent
+import com.myfamily.app.data.FamilyRepo
+import com.myfamily.app.data.Member
+import com.myfamily.app.data.Prefs
+import com.myfamily.app.ui.MemberColors
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.launch
+
+sealed interface Screen {
+    data object Home : Screen
+    data class Chat(val to: String) : Screen
+    data class Places(val focus: String?) : Screen
+    data object Settings : Screen
+    data object Permissions : Screen
+}
+
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    private val ctx: Application get() = getApplication()
+
+    val authed = MutableStateFlow(FamilyRepo.signedIn)
+    val members = MutableStateFlow<List<Member>>(emptyList())
+    val membersLoaded = MutableStateFlow(false)
+    val events = MutableStateFlow<List<FamilyEvent>>(emptyList())
+    val myId = MutableStateFlow(Prefs.memberId(ctx))
+    val screen = MutableStateFlow<Screen>(Screen.Home)
+    val busy = MutableStateFlow(false)
+    val error = MutableStateFlow<String?>(null)
+    val permsDone = MutableStateFlow(Prefs.permsDone(ctx))
+
+    private val jobs = mutableListOf<Job>()
+
+    init { if (authed.value) startListening() }
+
+    private fun startListening() {
+        jobs.forEach { it.cancel() }
+        jobs.clear()
+        jobs += viewModelScope.launch {
+            FamilyRepo.membersFlow().catch { }.collect { members.value = it; membersLoaded.value = true }
+        }
+        jobs += viewModelScope.launch {
+            FamilyRepo.eventsFlow(System.currentTimeMillis() - 30L * 24 * 3600_000)
+                .catch { }.collect { events.value = it }
+        }
+    }
+
+    // ---------- الدخول ----------
+    fun login(code: String, create: Boolean) {
+        val c = code.trim()
+        if (c.length < 6) { error.value = "الكود لازم يكون 6 حروف أو أرقام على الأقل"; return }
+        busy.value = true
+        error.value = null
+        viewModelScope.launch {
+            try {
+                if (create) FamilyRepo.createFamily(c) else FamilyRepo.joinFamily(c)
+                Prefs.setCode(ctx, c)
+                authed.value = true
+                startListening()
+            } catch (e: Exception) {
+                error.value = friendly(e, create)
+            } finally {
+                busy.value = false
+            }
+        }
+    }
+
+    private fun friendly(e: Exception, create: Boolean): String = when (e) {
+        is FirebaseAuthUserCollisionException -> "العيلة دي متسجلة قبل كده. اضغط \"انضم لعيلتنا\" بنفس الكود."
+        is FirebaseAuthInvalidCredentialsException, is FirebaseAuthInvalidUserException ->
+            if (create) "الكود مش مقبول" else "الكود غلط، أو العيلة لسه ما اتعملتش (اضغط \"اعمل عيلة جديدة\" أول مرة)."
+        is FirebaseAuthWeakPasswordException -> "الكود ضعيف، خليه 6 حروف أو أرقام على الأقل."
+        is FirebaseNetworkException -> "مفيش إنترنت دلوقتي 📵"
+        else -> "حصلت مشكلة: ${e.localizedMessage ?: e.javaClass.simpleName}"
+    }
+
+    fun logout() {
+        Perms.stopService(ctx)
+        FamilyRepo.signOut()
+        Prefs.clearAll(ctx)
+        jobs.forEach { it.cancel() }
+        jobs.clear()
+        members.value = emptyList()
+        events.value = emptyList()
+        membersLoaded.value = false
+        myId.value = ""
+        permsDone.value = false
+        screen.value = Screen.Home
+        authed.value = false
+    }
+
+    // ---------- الأعضاء ----------
+    fun pickMember(m: Member) {
+        Prefs.setMember(ctx, m.id, m.role, m.name)
+        myId.value = m.id
+        screen.value = Screen.Home
+        Perms.startService(ctx)
+    }
+
+    fun switchMember() {
+        Perms.stopService(ctx)
+        Prefs.clearMember(ctx)
+        myId.value = ""
+        screen.value = Screen.Home
+    }
+
+    fun addMember(name: String, role: String, emoji: String, select: Boolean) {
+        val color = MemberColors[members.value.size % MemberColors.size]
+        val m = Member(id = FamilyRepo.newMemberId(), name = name, role = role, emoji = emoji, color = color)
+        FamilyRepo.addMember(m)
+        if (select) pickMember(m)
+    }
+
+    fun deleteMember(id: String) = FamilyRepo.deleteMember(id)
+
+    fun checkPin(p: String): Boolean {
+        val code = Prefs.code(ctx)
+        return code.isEmpty() || p.trim() == code
+    }
+
+    fun finishPerms() {
+        Prefs.setPermsDone(ctx, true)
+        permsDone.value = true
+        screen.value = Screen.Home
+    }
+
+    // ---------- الإرسال ----------
+    private fun me(): Member? = members.value.firstOrNull { it.id == myId.value }
+
+    private fun myCoords(): Pair<Double, Double>? {
+        Perms.lastKnown(ctx)?.let { return it.latitude to it.longitude }
+        val m = me() ?: return null
+        return if (m.hasLoc) m.lat!! to m.lng!! else null
+    }
+
+    fun sendMsg(text: String, to: String, withLoc: Boolean = false) {
+        val m = me() ?: return
+        if (text.isBlank()) return
+        val c = if (withLoc) myCoords() else null
+        FamilyRepo.send(
+            FamilyEvent(
+                type = "msg", from = m.id, fromName = m.name, to = to, text = text.trim(),
+                lat = c?.first, lng = c?.second, ts = System.currentTimeMillis()
+            )
+        )
+    }
+
+    fun callMember(id: String) {
+        val m = me() ?: return
+        FamilyRepo.send(
+            FamilyEvent(
+                type = "call", from = m.id, fromName = m.name, to = id,
+                text = "📣 ${m.name} بينادي عليك!", ts = System.currentTimeMillis()
+            )
+        )
+    }
+
+    fun sos() {
+        val m = me() ?: return
+        val c = myCoords()
+        FamilyRepo.send(
+            FamilyEvent(
+                type = "sos", from = m.id, fromName = m.name, to = "parents",
+                text = "🆘 ${m.name} محتاج مساعدة!", lat = c?.first, lng = c?.second,
+                ts = System.currentTimeMillis()
+            )
+        )
+    }
+
+    fun toParents(text: String) = sendMsg(text, "parents", withLoc = true)
+
+    // ---------- من الإشعارات ----------
+    fun handleIntent(intent: Intent?) {
+        val t = intent?.getStringExtra("chat") ?: return
+        intent.removeExtra("chat")
+        screen.value = if (t == "home") Screen.Home else Screen.Chat(t)
+    }
+}
