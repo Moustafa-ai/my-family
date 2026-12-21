@@ -27,6 +27,7 @@ import com.myfamily.app.data.Member
 import com.myfamily.app.data.visibleTo
 import com.myfamily.app.timeAgo
 import com.myfamily.app.toast
+import com.myfamily.app.ui.ringerEmoji
 
 // ====================== شاشة الأهل ======================
 @Composable
@@ -37,6 +38,7 @@ fun ParentHome(vm: AppViewModel, me: Member) {
     val ctx = LocalContext.current
     val upd by vm.update.collectAsState()
     val others = members.filter { it.id != me.id }
+    var infoFor by remember { mutableStateOf<Member?>(null) }
     val inbox = events.filter { it.to == "parents" && it.from != me.id }.takeLast(5).reversed()
     val sos = inbox.firstOrNull { it.type == "sos" && now - it.ts < 60 * 60_000L }
 
@@ -128,14 +130,20 @@ fun ParentHome(vm: AppViewModel, me: Member) {
                         if (m.hasLoc) vm.screen.value = Screen.Places(m.id)
                         else toast(ctx, "مفيش موقع لـ ${m.name} لحد دلوقتي")
                     },
+                    onInfo = { infoFor = m },
+                    onFixRinger = { vm.setRingerNormal(m.id); toast(ctx, "اتبعت أمر تشغيل الصوت 🔊") },
                 )
             }
         }
     }
+    infoFor?.let { DeviceInfoDialog(it, now) { infoFor = null } }
 }
 
 @Composable
-private fun MemberRow(m: Member, now: Long, onChat: () -> Unit, onCall: () -> Unit, onMap: () -> Unit) {
+private fun MemberRow(
+    m: Member, now: Long, onChat: () -> Unit, onCall: () -> Unit, onMap: () -> Unit,
+    onInfo: () -> Unit, onFixRinger: () -> Unit,
+) {
     val c = m.composeColor()
     Card(
         shape = RoundedCornerShape(26.dp),
@@ -144,10 +152,17 @@ private fun MemberRow(m: Member, now: Long, onChat: () -> Unit, onCall: () -> Un
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(m.emoji, c, 64.dp)
+                Box(Modifier.clickable(onClick = onInfo)) { Avatar(m.emoji, c, 64.dp) }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(m.name, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Ink)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(m.name, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Ink)
+                        val re = ringerEmoji(m)
+                        if (re.isNotEmpty()) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(re, fontSize = 16.sp)
+                        }
+                    }
                     Text(statusText(m, now), fontSize = 13.sp, color = Soft)
                     Text(
                         if (m.hasLoc) "📍 الموقع ${timeAgo(m.locTime, now)}" else "📍 مفيش موقع لسه",
@@ -159,6 +174,9 @@ private fun MemberRow(m: Member, now: Long, onChat: () -> Unit, onCall: () -> Un
                 PillAction("💬 كلّمه", Violet, onChat, Modifier.weight(1f))
                 PillAction("📣 نادي", Pink, onCall, Modifier.weight(1f))
                 PillAction("🗺️ فين", Teal, onMap, Modifier.weight(1f))
+            }
+            if (m.ringerMode == 0 || m.ringerMode == 1) {
+                PillAction("🔊 رجّع صوته لوضعه الطبيعي", Orange, onFixRinger, Modifier.fillMaxWidth())
             }
         }
     }
@@ -305,7 +323,11 @@ private fun ChildMemberCard(m: Member, now: Long, onChat: () -> Unit, onCall: ()
         ) {
             Avatar(m.emoji, c, 76.dp)
             Spacer(Modifier.height(8.dp))
-            Text(m.name, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(m.name, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val re = ringerEmoji(m)
+                if (re.isNotEmpty()) { Spacer(Modifier.width(4.dp)); Text(re, fontSize = 15.sp) }
+            }
             Text(if (m.online(now)) "🟢 متصل" else "⚪ بعيد", fontSize = 12.sp, color = Soft)
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

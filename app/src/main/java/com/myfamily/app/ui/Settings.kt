@@ -75,7 +75,7 @@ fun SettingsScreen(vm: AppViewModel, me: Member) {
                         m.name + if (m.isParent) "  (أهل)" else "",
                         fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f),
                     )
-                    if (m.id != me.id) TextButton(onClick = { deleteFor = m }) { Text("🗑️ حذف", color = Red) }
+                    if (m.id != me.id && me.admin) TextButton(onClick = { deleteFor = m }) { Text("🗑️ حذف", color = Red) }
                 }
             }
             BigButton("➕ إضافة فرد", { addDialog = true }, Modifier.fillMaxWidth(), brush = TealBrush, height = 50.dp, fontSize = 16)
@@ -95,7 +95,7 @@ fun SettingsScreen(vm: AppViewModel, me: Member) {
             )
         }
 
-        UpdateCard(vm, version)
+        UpdateCard(vm, version, me)
 
         SettingCard("🚪 الحساب") {
             BigButton("خروج من العيلة", { logoutAsk = true }, Modifier.fillMaxWidth(), brush = SosBrush, height = 50.dp, fontSize = 16)
@@ -200,8 +200,14 @@ fun PermissionsScreen(vm: AppViewModel) {
         ) {
             try { ctx.startActivity(Perms.fullScreenIntent(ctx)) } catch (e: Exception) { ctx.startActivity(Perms.appDetailsIntent(ctx)) }
         }
+        val ringerOk = remember(tick) { Perms.hasRingerAccess(ctx) }
         PermRow(
-            "6️⃣ 🚀", "التشغيل التلقائي (شاومي / هواوي / سامسونج)",
+            "6️⃣ 🔊", "التحكم في صوت الموبايل عن بعد",
+            "اختياري: يسمح لباقي الأهل يرجّعوا صوت موبايلك لوضعه الطبيعي من بعيد لو كان صامت أو هزاز.",
+            ringerOk, "ضبط",
+        ) { ctx.startActivity(Perms.ringerAccessIntent()) }
+        PermRow(
+            "7️⃣ 🚀", "التشغيل التلقائي (شاومي / هواوي / سامسونج)",
             "فعّل \"التشغيل التلقائي\"/\"Autostart\"، وشيل التطبيق من \"التطبيقات النايمة\" أو \"Sleeping apps\" لو موجود.",
             null, "افتح الإعدادات",
         ) { Perms.openAutostart(ctx) }
@@ -242,7 +248,7 @@ private fun PermRow(
 }
 
 @Composable
-private fun UpdateCard(vm: AppViewModel, version: String) {
+private fun UpdateCard(vm: AppViewModel, version: String, me: Member) {
     val update by vm.update.collectAsState()
     val status by vm.updateStatus.collectAsState()
     val progress by vm.updateProgress.collectAsState()
@@ -267,10 +273,14 @@ private fun UpdateCard(vm: AppViewModel, version: String) {
             color = Soft, fontSize = 12.sp,
         )
         val ctx = LocalContext.current
-        BigButton(
-            "📲 حدّث أجهزة العيلة", { vm.sendUpdateCommand(); toast(ctx, "اتبعت أمر التحديث 📲") },
-            Modifier.fillMaxWidth(), brush = OrangeBrush, height = 50.dp, fontSize = 16,
-        )
+        if (me.admin) {
+            BigButton(
+                "📲 حدّث أجهزة العيلة", { vm.sendUpdateCommand(); toast(ctx, "اتبعت أمر التحديث 📲") },
+                Modifier.fillMaxWidth(), brush = OrangeBrush, height = 50.dp, fontSize = 16,
+            )
+        } else {
+            Text("تحديث أجهزة العيلة عن بعد متاح للأدمن بس.", color = Soft, fontSize = 12.sp)
+        }
     }
 }
 

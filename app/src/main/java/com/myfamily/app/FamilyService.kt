@@ -8,6 +8,10 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.media.AudioManager
+import android.os.Build
 import android.os.BatteryManager
 import android.os.Bundle
 import android.os.IBinder
@@ -39,6 +43,8 @@ class FamilyService : Service() {
     private var meId: String = ""
     private var lastAlarmId = ""
     private var updating = false
+    private var screenOnAt = System.currentTimeMillis()
+    private var screenReceiver: BroadcastReceiver? = null
 
     private var lastLoc: Location? = null
     private var lastLocAt = 0L
@@ -72,6 +78,7 @@ class FamilyService : Service() {
         startEvents(me)
         startHeartbeat(me)
         startLocation()
+        startScreenWatch()
         return START_STICKY
     }
 
@@ -116,6 +123,7 @@ class FamilyService : Service() {
         val age = System.currentTimeMillis() - ev.ts
         when (ev.type) {
             "update" -> remoteUpdate()
+            "set_ringer" -> setRingerNormal()
             "call", "sos" -> {
                 if (ev.id == lastAlarmId) return
                 lastAlarmId = ev.id
@@ -127,6 +135,20 @@ class FamilyService : Service() {
                 Notifier.showMessage(this, ev)
             }
         }
+    }
+
+    /** أمر من الأهل: رجّع صوت الموبايل لوضعه العادي. */
+    private fun setRingerNormal() {
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (Perms.hasRingerAccess(this)) {
+            try { am.ringerMode = AudioManager.RINGER_MODE_NORMAL } catch (_: Exception) {}
+        } else {
+            Notifier.showInfo(
+                this, "🔊 طلب تشغيل الصوت",
+                "افتح التطبيق ← الإعدادات عشان تسمح بالتحكم في الصوت"
+            )
+        }
+        sendDeviceStatus()
     }
 
     /** أمر تحديث من الأهل: نزّل آخر نسخة في الخلفية وجهّزها للتثبيت. */
@@ -163,9 +185,47 @@ class FamilyService : Service() {
         hbJob = scope.launch {
             while (isActive) {
                 FamilyRepo.heartbeat(me, battery())
+                sendDeviceStatus()
                 delay(4 * 60_000L)
             }
         }
+    }
+
+    // ---------------- حالة الجهاز (الصوت/الشحن/الشاشة) ----------------
+    private fun ringerMode(): Int = try {
+        when ((getSystemService(Context.AUDIO_SERVICE) as AudioManager).ringerMode) {
+            AudioManager.RINGER_MODE_SILENT -> 0
+            AudioManager.RINGER_MODE_VIBRATE -> 1
+            else -> 2
+        }
+    } catch (e: Exception) { -1 }
+
+    private fun isCharging(): Boolean = try {
+        (getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
+            .getIntProperty(BatteryManager.BATTERY_PROPERTY_STATUS) == BatteryManager.BATTERY_STATUS_CHARGING
+    } catch (e: Exception) { false }
+
+    private fun sendDeviceStatus() {
+        if (meId.isEmpty()) return
+        FamilyRepo.updateDeviceStatus(
+            meId, ringerMode(), isCharging(), Build.MODEL ?: "", Build.VERSION.RELEASE ?: "",
+            screenOnAt, (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive,
+        )
+    }
+
+    private fun startScreenWatch() {
+        screenReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
+        val r = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                if (i.action == Intent.ACTION_SCREEN_ON) screenOnAt = System.currentTimeMillis()
+                sendDeviceStatus()
+            }
+        }
+        screenReceiver = r
+        registerReceiver(r, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        })
     }
 
     private fun battery(): Int {
@@ -217,6 +277,7 @@ class FamilyService : Service() {
 
     override fun onDestroy() {
         try { lm?.removeUpdates(listener) } catch (_: Exception) {}
+        screenReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
         scope.cancel()
         super.onDestroy()
     }

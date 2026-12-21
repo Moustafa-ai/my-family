@@ -159,7 +159,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun addMember(name: String, role: String, emoji: String, select: Boolean) {
         val color = MemberColors[members.value.size % MemberColors.size]
-        val m = Member(id = FamilyRepo.newMemberId(), name = name, role = role, emoji = emoji, color = color)
+        val isFirstParent = role == "parent" && members.value.none { it.isParent }
+        val m = Member(
+            id = FamilyRepo.newMemberId(), name = name, role = role, emoji = emoji, color = color,
+            admin = isFirstParent,
+        )
         FamilyRepo.addMember(m)
         if (select) pickMember(m)
     }
@@ -217,6 +221,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 text = "🆘 ${m.name} محتاج مساعدة!", lat = c?.first, lng = c?.second,
                 ts = System.currentTimeMillis()
             )
+        )
+    }
+
+    fun setRingerNormal(id: String) {
+        val m = me() ?: return
+        FamilyRepo.send(
+            FamilyEvent(type = "set_ringer", from = m.id, fromName = m.name, to = id, ts = System.currentTimeMillis())
         )
     }
 

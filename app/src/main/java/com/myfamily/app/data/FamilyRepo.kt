@@ -67,6 +67,13 @@ object FamilyRepo {
             locTime = locTime,
             battery = (getLong("battery") ?: -1L).toInt(),
             lastSeen = getLong("lastSeen") ?: 0L,
+            admin = getBoolean("admin") ?: false,
+            ringerMode = (getLong("ringerMode") ?: -1L).toInt(),
+            charging = getBoolean("charging") ?: false,
+            model = getString("model") ?: "",
+            androidVer = getString("androidVer") ?: "",
+            screenOnAt = getLong("screenOnAt") ?: 0L,
+            screenOn = getBoolean("screenOn") ?: true,
         )
     }
 
@@ -85,7 +92,7 @@ object FamilyRepo {
     fun addMember(m: Member) {
         val data = hashMapOf<String, Any>(
             "name" to m.name, "role" to m.role, "emoji" to m.emoji, "color" to m.color,
-            "lastSeen" to 0L, "battery" to -1L,
+            "lastSeen" to 0L, "battery" to -1L, "admin" to m.admin,
         )
         db.collection("members").document(m.id).set(data)
     }
@@ -118,6 +125,19 @@ object FamilyRepo {
         db.collection("members").document(id).update(
             mapOf("battery" to battery.toLong(), "lastSeen" to System.currentTimeMillis())
         ).addOnFailureListener { Log.w(TAG, "heartbeat failed", it) }
+    }
+
+    /** بيانات الجهاز: الصوت، الشحن، نوع الجهاز، وقت فتح الشاشة. بتتبعت كل كام دقيقة وعند تغيير الشاشة. */
+    fun updateDeviceStatus(
+        id: String, ringerMode: Int, charging: Boolean, model: String, androidVer: String,
+        screenOnAt: Long, screenOn: Boolean,
+    ) {
+        db.collection("members").document(id).update(
+            mapOf(
+                "ringerMode" to ringerMode.toLong(), "charging" to charging, "model" to model,
+                "androidVer" to androidVer, "screenOnAt" to screenOnAt, "screenOn" to screenOn,
+            )
+        ).addOnFailureListener { Log.w(TAG, "updateDeviceStatus failed", it) }
     }
 
     // ---------- Events ----------

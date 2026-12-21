@@ -31,6 +31,12 @@ object Perms {
     fun ignoringBattery(c: Context): Boolean =
         (c.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(c.packageName)
 
+    fun hasRingerAccess(c: Context): Boolean =
+        c.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
+
+    fun ringerAccessIntent(): Intent =
+        Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
     fun canFullScreen(c: Context): Boolean =
         Build.VERSION.SDK_INT < 34 ||
             c.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()

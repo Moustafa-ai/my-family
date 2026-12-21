@@ -12,6 +12,13 @@ data class Member(
     val locTime: Long = 0L,
     val battery: Int = -1,
     val lastSeen: Long = 0L,
+    val admin: Boolean = false,
+    val ringerMode: Int = -1, // -1 غير معروف، 0 صامت، 1 هزاز، 2 عادي
+    val charging: Boolean = false,
+    val model: String = "",
+    val androidVer: String = "",
+    val screenOnAt: Long = 0L,
+    val screenOn: Boolean = true,
 ) {
     val isParent: Boolean get() = role == "parent"
     val hasLoc: Boolean get() = lat != null && lng != null

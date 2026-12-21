@@ -117,6 +117,13 @@ fun SelChip(text: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+fun ringerEmoji(m: Member): String = when (m.ringerMode) {
+    0 -> "🔇"
+    1 -> "📳"
+    2 -> "🔊"
+    else -> ""
+}
+
 fun statusText(m: Member, now: Long): String {
     val st = if (m.online(now)) "🟢 متصل" else "⚪ ${timeAgo(m.lastSeen, now)}"
     return if (m.battery >= 0) "$st  🔋${m.battery}%" else st
