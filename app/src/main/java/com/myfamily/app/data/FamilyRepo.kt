@@ -99,6 +99,14 @@ object FamilyRepo {
 
     fun newMemberId(): String = db.collection("members").document().id
 
+    /** بيخلّي toId هو الأدمن، ويشيل الصلاحية من fromId لو موجود (في عملية واحدة). */
+    fun setAdmin(toId: String, fromId: String? = null) {
+        val batch = db.batch()
+        batch.update(db.collection("members").document(toId), "admin", true)
+        if (fromId != null) batch.update(db.collection("members").document(fromId), "admin", false)
+        batch.commit().addOnFailureListener { Log.w(TAG, "setAdmin failed", it) }
+    }
+
     fun deleteMember(id: String) {
         db.collection("members").document(id).delete()
     }

@@ -56,6 +56,8 @@ fun SettingsScreen(vm: AppViewModel, me: Member) {
             }
         }
 
+        if (me.isParent) AdminCard(vm, me, members)
+
         SettingCard("🔐 الصلاحيات") {
             Text(
                 if (permsOk) "✅ كله تمام" else "⚠️ في صلاحيات ناقصة — دي بتخلي النداء والموقع يشتغلوا والتطبيق مقفول.",
@@ -310,5 +312,51 @@ private fun AppLockCard() {
                 Modifier.fillMaxWidth(), height = 46.dp, fontSize = 15,
             )
         }
+    }
+}
+
+@Composable
+private fun AdminCard(vm: AppViewModel, me: Member, members: List<Member>) {
+    val ctx = LocalContext.current
+    val admin = members.firstOrNull { it.admin }
+    var askPin by remember { mutableStateOf(false) }
+    var transferTo by remember { mutableStateOf<Member?>(null) }
+
+    SettingCard("👑 أدمن العيلة") {
+        Text(
+            "الأدمن بس هو اللي يقدر يحدّث أجهزة العيلة ويحذف أفراد.",
+            color = Soft, fontSize = 13.sp,
+        )
+        when {
+            admin == null -> {
+                Text("⚠️ لسه مفيش أدمن", color = Red, fontWeight = FontWeight.Bold)
+                BigButton("👑 خليني أنا الأدمن", { askPin = true }, Modifier.fillMaxWidth(), height = 48.dp, fontSize = 15)
+            }
+            admin.id == me.id -> {
+                Text("✅ إنت الأدمن", color = Ink, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                members.filter { it.isParent && it.id != me.id }.forEach { p ->
+                    TextButton(onClick = { transferTo = p }) { Text("انقل الأدمن لـ ${p.name}") }
+                }
+            }
+            else -> Text("الأدمن: ${admin.emoji} ${admin.name}", color = Ink, fontWeight = FontWeight.Bold)
+        }
+    }
+
+    if (askPin) {
+        PinDialog(
+            title = "كود العيلة عشان تبقى الأدمن",
+            check = vm::checkPin,
+            onDismiss = { askPin = false },
+            onOk = { askPin = false; vm.claimAdmin(); toast(ctx, "بقيت أدمن العيلة 👑") },
+        )
+    }
+    transferTo?.let { p ->
+        AlertDialog(
+            onDismissRequest = { transferTo = null },
+            title = { Text("تنقل الأدمن لـ ${p.name}؟") },
+            text = { Text("مش هتبقى أدمن بعدها، إلا لو ${p.name} رجّعه لك.") },
+            confirmButton = { TextButton(onClick = { vm.transferAdmin(p.id); transferTo = null }) { Text("انقل", color = Red) } },
+            dismissButton = { TextButton(onClick = { transferTo = null }) { Text("إلغاء") } },
+        )
     }
 }

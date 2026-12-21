@@ -170,6 +170,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteMember(id: String) = FamilyRepo.deleteMember(id)
 
+    /** لو العيلة لسه مالهاش أدمن، أي حد من الأهل يقدر يبقى الأدمن (بعد كتابة كود العيلة). */
+    fun claimAdmin() {
+        val m = me() ?: return
+        if (m.isParent && members.value.none { it.admin }) FamilyRepo.setAdmin(m.id)
+    }
+
+    fun transferAdmin(toId: String) {
+        val m = me() ?: return
+        if (m.admin) FamilyRepo.setAdmin(toId, m.id)
+    }
+
     fun checkPin(p: String): Boolean {
         val code = Prefs.code(ctx)
         return code.isEmpty() || p.trim() == code
