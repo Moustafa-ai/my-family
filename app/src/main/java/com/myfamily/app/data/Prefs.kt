@@ -12,6 +12,9 @@ object Prefs {
     fun lastTs(c: Context): Long = sp(c).getLong("lastTs", 0L)
     fun permsDone(c: Context): Boolean = sp(c).getBoolean("permsDone", false)
 
+    fun lockEnabled(c: Context): Boolean = sp(c).getBoolean("lock", false)
+    fun setLockEnabled(c: Context, v: Boolean) { sp(c).edit().putBoolean("lock", v).apply() }
+
     fun setMember(c: Context, id: String, role: String, name: String) {
         sp(c).edit().putString("member", id).putString("role", role).putString("name", name).apply()
     }

@@ -4,7 +4,10 @@ import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.myfamily.app.Crypto
+import org.json.JSONObject
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -32,16 +35,36 @@ object FamilyRepo {
     // ---------- Members ----------
     private fun DocumentSnapshot.toMember(): Member? {
         val n = getString("name") ?: return null
+        var lat = getDouble("lat")
+        var lng = getDouble("lng")
+        var acc = getDouble("acc")?.toFloat()
+        var locTime = getLong("locTime") ?: 0L
+        val enc = getString("enc")
+        if (enc != null) {
+            val p = Crypto.decrypt(enc)
+            if (p != null) {
+                try {
+                    val j = JSONObject(p)
+                    lat = j.getDouble("lat")
+                    lng = j.getDouble("lng")
+                    acc = j.optDouble("acc").let { if (it.isNaN()) null else it.toFloat() }
+                    locTime = j.optLong("t", 0L)
+                } catch (_: Exception) {
+                }
+            } else {
+                lat = null; lng = null; acc = null
+            }
+        }
         return Member(
             id = id,
             name = n,
             role = getString("role") ?: "child",
             emoji = getString("emoji") ?: "🙂",
             color = getLong("color") ?: 0xFF6C4DFF,
-            lat = getDouble("lat"),
-            lng = getDouble("lng"),
-            acc = getDouble("acc")?.toFloat(),
-            locTime = getLong("locTime") ?: 0L,
+            lat = lat,
+            lng = lng,
+            acc = acc,
+            locTime = locTime,
             battery = (getLong("battery") ?: -1L).toInt(),
             lastSeen = getLong("lastSeen") ?: 0L,
         )
@@ -74,12 +97,21 @@ object FamilyRepo {
     }
 
     fun updateLocation(id: String, lat: Double, lng: Double, acc: Float, locTime: Long, battery: Int) {
-        db.collection("members").document(id).update(
-            mapOf(
-                "lat" to lat, "lng" to lng, "acc" to acc.toDouble(), "locTime" to locTime,
-                "battery" to battery.toLong(), "lastSeen" to System.currentTimeMillis(),
-            )
-        ).addOnFailureListener { Log.w(TAG, "updateLocation failed", it) }
+        val payload = JSONObject().put("lat", lat).put("lng", lng).put("acc", acc.toDouble()).put("t", locTime).toString()
+        val enc = Crypto.encrypt(payload)
+        val data = hashMapOf<String, Any>("battery" to battery.toLong(), "lastSeen" to System.currentTimeMillis())
+        if (enc != null) {
+            data["enc"] = enc
+            // امسح أي موقع قديم مكتوب بدون تشفير
+            data["lat"] = FieldValue.delete()
+            data["lng"] = FieldValue.delete()
+            data["acc"] = FieldValue.delete()
+            data["locTime"] = FieldValue.delete()
+        } else {
+            data["lat"] = lat; data["lng"] = lng; data["acc"] = acc.toDouble(); data["locTime"] = locTime
+        }
+        db.collection("members").document(id).update(data)
+            .addOnFailureListener { Log.w(TAG, "updateLocation failed", it) }
     }
 
     fun heartbeat(id: String, battery: Int) {
@@ -91,15 +123,33 @@ object FamilyRepo {
     // ---------- Events ----------
     private fun DocumentSnapshot.toEvent(): FamilyEvent? {
         val ts = getLong("ts") ?: return null
+        var text = getString("text") ?: ""
+        var lat = getDouble("lat")
+        var lng = getDouble("lng")
+        val enc = getString("enc")
+        if (enc != null) {
+            val p = Crypto.decrypt(enc)
+            if (p != null) {
+                try {
+                    val j = JSONObject(p)
+                    text = j.optString("t", "")
+                    lat = if (j.has("la")) j.getDouble("la") else null
+                    lng = if (j.has("ln")) j.getDouble("ln") else null
+                } catch (_: Exception) {
+                }
+            } else {
+                text = "🔒 رسالة مشفرة"
+            }
+        }
         return FamilyEvent(
             id = id,
             type = getString("type") ?: "msg",
             from = getString("from") ?: "",
             fromName = getString("fromName") ?: "",
             to = getString("to") ?: "all",
-            text = getString("text") ?: "",
-            lat = getDouble("lat"),
-            lng = getDouble("lng"),
+            text = text,
+            lat = lat,
+            lng = lng,
             ts = ts,
         )
     }
@@ -130,11 +180,19 @@ object FamilyRepo {
 
     fun send(ev: FamilyEvent) {
         val data = hashMapOf<String, Any>(
-            "type" to ev.type, "from" to ev.from, "fromName" to ev.fromName,
-            "to" to ev.to, "text" to ev.text, "ts" to ev.ts,
+            "type" to ev.type, "from" to ev.from, "fromName" to ev.fromName, "to" to ev.to, "ts" to ev.ts,
         )
-        ev.lat?.let { data["lat"] = it }
-        ev.lng?.let { data["lng"] = it }
+        val payload = JSONObject().put("t", ev.text)
+        ev.lat?.let { payload.put("la", it) }
+        ev.lng?.let { payload.put("ln", it) }
+        val enc = Crypto.encrypt(payload.toString())
+        if (enc != null) {
+            data["enc"] = enc
+        } else {
+            data["text"] = ev.text
+            ev.lat?.let { data["lat"] = it }
+            ev.lng?.let { data["lng"] = it }
+        }
         db.collection("events").add(data).addOnFailureListener { Log.w(TAG, "send failed", it) }
     }
 }

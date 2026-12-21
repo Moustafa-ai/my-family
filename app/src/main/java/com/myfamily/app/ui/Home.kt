@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import com.myfamily.app.AppViewModel
 import com.myfamily.app.Screen
 import com.myfamily.app.data.Member
+import com.myfamily.app.data.visibleTo
 import com.myfamily.app.timeAgo
 import com.myfamily.app.toast
 
@@ -69,6 +70,13 @@ fun ParentHome(vm: AppViewModel, me: Member) {
                         )
                     }
                 }
+            }
+            item {
+                BigButton(
+                    "📍 ابعت موقعي للعيلة",
+                    { vm.sendMsg("📍 ده مكاني", "all", withLoc = true); toast(ctx, "اتبعت موقعك 📍") },
+                    Modifier.fillMaxWidth(), brush = TealBrush, height = 52.dp, fontSize = 16,
+                )
             }
             if (sos != null) {
                 item {
@@ -162,7 +170,8 @@ fun ChildHome(vm: AppViewModel, me: Member) {
     val members by vm.members.collectAsState()
     val now = rememberNow()
     val ctx = LocalContext.current
-    val others = members.filter { it.id != me.id }
+    val events by vm.events.collectAsState()
+    val others = members.visibleTo(me, events).filter { it.id != me.id }
     var showSos by remember { mutableStateOf(false) }
     var showPin by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }

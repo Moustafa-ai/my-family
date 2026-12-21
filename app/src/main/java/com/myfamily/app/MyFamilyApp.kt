@@ -8,6 +8,8 @@ class MyFamilyApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Notifier.ensureChannels(this)
+        Crypto.init(this)
+        Thread { Crypto.warm() }.start()
         Configuration.getInstance().apply {
             userAgentValue = packageName
             osmdroidBasePath = File(cacheDir, "osmdroid")

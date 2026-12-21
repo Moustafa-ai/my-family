@@ -22,6 +22,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.myfamily.app.AppViewModel
 import com.myfamily.app.Screen
 import com.myfamily.app.data.Member
+import com.myfamily.app.data.visibleTo
 import com.myfamily.app.openMapPoint
 import com.myfamily.app.timeAgo
 import com.myfamily.app.toast
@@ -34,7 +35,9 @@ import org.osmdroid.views.overlay.Marker
 
 @Composable
 fun MapScreen(vm: AppViewModel, me: Member, focus: String?) {
-    val members by vm.members.collectAsState()
+    val allMembers by vm.members.collectAsState()
+    val events by vm.events.collectAsState()
+    val members = remember(allMembers, events) { allMembers.visibleTo(me, events) }
     val ctx = LocalContext.current
     val now = rememberNow()
     var selected by remember(focus) { mutableStateOf(focus) }

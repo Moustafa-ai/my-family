@@ -64,6 +64,8 @@ fun SettingsScreen(vm: AppViewModel, me: Member) {
             BigButton("افتح قائمة الصلاحيات", { vm.screen.value = Screen.Permissions }, Modifier.fillMaxWidth(), height = 50.dp, fontSize = 16)
         }
 
+        AppLockCard()
+
         SettingCard("👨‍👩‍👧 أفراد العيلة") {
             members.forEach { m ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
@@ -269,5 +271,34 @@ private fun UpdateCard(vm: AppViewModel, version: String) {
             "📲 حدّث أجهزة العيلة", { vm.sendUpdateCommand(); toast(ctx, "اتبعت أمر التحديث 📲") },
             Modifier.fillMaxWidth(), brush = OrangeBrush, height = 50.dp, fontSize = 16,
         )
+    }
+}
+
+@Composable
+private fun AppLockCard() {
+    val ctx = LocalContext.current
+    var on by remember { mutableStateOf(com.myfamily.app.data.Prefs.lockEnabled(ctx)) }
+    SettingCard("🔐 قفل التطبيق") {
+        Text(
+            "لما تفعّله، التطبيق بيتقفل لما تسيبه أكتر من 30 ثانية، وبيتفتح ببصمتك أو بـ PIN الموبايل. (بيخص الجهاز ده بس).",
+            color = Soft, fontSize = 13.sp,
+        )
+        if (on) {
+            Text("✅ القفل شغال", color = Ink, fontWeight = FontWeight.Bold)
+            BigButton(
+                "إلغاء القفل", { com.myfamily.app.data.Prefs.setLockEnabled(ctx, false); on = false },
+                Modifier.fillMaxWidth(), brush = SosBrush, height = 46.dp, fontSize = 15,
+            )
+        } else {
+            BigButton(
+                "🔒 فعّل القفل",
+                {
+                    if (com.myfamily.app.AppLock.available(ctx)) {
+                        com.myfamily.app.data.Prefs.setLockEnabled(ctx, true); on = true
+                    } else toast(ctx, "فعّل بصمة أو PIN للموبايل من إعدادات الجهاز الأول")
+                },
+                Modifier.fillMaxWidth(), height = 46.dp, fontSize = 15,
+            )
+        }
     }
 }

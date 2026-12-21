@@ -40,3 +40,22 @@ fun FamilyEvent.thread(): String? = when (to) {
     "parents" -> null
     else -> threadId(from, to)
 }
+
+/**
+ * الأهل بيشوفوا موقع الكل. الأطفال ما بيشوفوش موقع الأهل إلا لو الأب/الأم بعت موقعه
+ * في رسالة (آخر 24 ساعة). ملحوظة: ده فلتر جوه التطبيق.
+ */
+fun List<Member>.visibleTo(me: Member, events: List<FamilyEvent>, now: Long = System.currentTimeMillis()): List<Member> {
+    if (me.isParent) return this
+    return map { m ->
+        if (!m.isParent || m.id == me.id) m
+        else {
+            val shared = events.lastOrNull {
+                it.from == m.id && it.lat != null && it.lng != null &&
+                    (it.to == "all" || it.to == me.id) && now - it.ts < 24 * 3600_000L
+            }
+            if (shared != null) m.copy(lat = shared.lat, lng = shared.lng, acc = null, locTime = shared.ts)
+            else m.copy(lat = null, lng = null, acc = null, locTime = 0L)
+        }
+    }
+}
