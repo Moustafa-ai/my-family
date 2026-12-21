@@ -260,5 +260,14 @@ private fun UpdateCard(vm: AppViewModel, version: String) {
             BigButton("🔎 دوّر على تحديث", { vm.checkUpdate(true) }, Modifier.fillMaxWidth(), height = 50.dp, fontSize = 16)
         }
         status?.let { Text(it, color = Ink, fontSize = 13.sp) }
+        Text(
+            "تحديث أجهزة العيلة التانية من غير ما تمسكها: بتنزّل النسخة الجديدة لوحدها، وعلى أندرويد 12+ بتتثبت من غير ضغطة بعد أول تحديث (شاومي وهواوي ممكن يطلبوا ضغطة \"تحديث\").",
+            color = Soft, fontSize = 12.sp,
+        )
+        val ctx = LocalContext.current
+        BigButton(
+            "📲 حدّث أجهزة العيلة", { vm.sendUpdateCommand(); toast(ctx, "اتبعت أمر التحديث 📲") },
+            Modifier.fillMaxWidth(), brush = OrangeBrush, height = 50.dp, fontSize = 16,
+        )
     }
 }

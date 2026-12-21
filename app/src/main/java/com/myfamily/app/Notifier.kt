@@ -123,6 +123,31 @@ object Notifier {
         notify(c, ID_ALERT, n)
     }
 
+    fun showInfo(c: Context, title: String, text: String, target: String = "home") {
+        val n = NotificationCompat.Builder(c, CH_MSG)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(openApp(c, target))
+            .build()
+        notify(c, 300, n)
+    }
+
+    fun showInstallPrompt(c: Context, confirm: Intent) {
+        val pi = PendingIntent.getActivity(c, 900, confirm, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(c, CH_MSG)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("🆕 تحديث My Family جاهز")
+            .setContentText("اضغط هنا وبعدها \"تحديث\" عشان يتثبت")
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(pi)
+            .build()
+        notify(c, 301, n)
+    }
+
     fun cancelAlert(c: Context) {
         try { c.getSystemService(NotificationManager::class.java).cancel(ID_ALERT) } catch (_: Exception) {}
     }

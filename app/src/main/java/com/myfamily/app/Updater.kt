@@ -1,11 +1,12 @@
 package com.myfamily.app
 
 import android.content.Context
+import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -95,21 +96,37 @@ object Updater {
         f
     }
 
-    /** true = فتحنا شاشة التثبيت. false = لازم المستخدم يسمح للتطبيق الأول. */
-    fun install(c: Context, f: File): Boolean {
+    /**
+     * بيثبّت عن طريق PackageInstaller (بيخلّي التطبيق هو "المثبّت" فالتحديثات الجاية
+     * ممكن تتثبت من غير ضغطة على أندرويد 12+). false = لازم المستخدم يسمح بالتثبيت الأول.
+     */
+    fun install(c: Context, f: File, openSettings: Boolean = true): Boolean {
         if (!c.packageManager.canRequestPackageInstalls()) {
-            c.startActivity(
-                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${c.packageName}"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
+            if (openSettings) {
+                c.startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${c.packageName}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
             return false
         }
-        val uri = FileProvider.getUriForFile(c, "${c.packageName}.fileprovider", f)
-        c.startActivity(
-            Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
+        val installer = c.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        if (Build.VERSION.SDK_INT >= 31) {
+            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        }
+        val id = installer.createSession(params)
+        installer.openSession(id).use { session ->
+            f.inputStream().use { ins ->
+                session.openWrite("update", 0, f.length()).use { out ->
+                    ins.copyTo(out)
+                    session.fsync(out)
+                }
+            }
+            val intent = Intent(c, InstallReceiver::class.java).setAction("com.myfamily.app.INSTALL_RESULT")
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+            session.commit(PendingIntent.getBroadcast(c, id, intent, flags).intentSender)
+        }
         return true
     }
 }

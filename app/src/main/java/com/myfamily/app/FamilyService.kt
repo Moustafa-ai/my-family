@@ -37,6 +37,8 @@ class FamilyService : Service() {
     private var hbJob: Job? = null
     private var lm: LocationManager? = null
     private var meId: String = ""
+    private var lastAlarmId = ""
+    private var updating = false
 
     private var lastLoc: Location? = null
     private var lastLocAt = 0L
@@ -113,13 +115,38 @@ class FamilyService : Service() {
 
         val age = System.currentTimeMillis() - ev.ts
         when (ev.type) {
+            "update" -> remoteUpdate()
             "call", "sos" -> {
+                if (ev.id == lastAlarmId) return
+                lastAlarmId = ev.id
                 if (age < 3 * 60_000L) fireAlarm(ev) else Notifier.showMissed(this, ev)
             }
             else -> {
                 val peer = if (ev.to == "all") "all" else ev.from
                 if (UiState.foreground && UiState.openThread == peer) return
                 Notifier.showMessage(this, ev)
+            }
+        }
+    }
+
+    /** أمر تحديث من الأهل: نزّل آخر نسخة في الخلفية وجهّزها للتثبيت. */
+    private fun remoteUpdate() {
+        if (updating) return
+        updating = true
+        scope.launch {
+            try {
+                val info = Updater.check(this@FamilyService) ?: return@launch
+                val f = Updater.download(this@FamilyService, info) {}
+                if (!Updater.install(this@FamilyService, f, openSettings = false)) {
+                    Notifier.showInfo(
+                        this@FamilyService, "🆕 فيه تحديث للتطبيق",
+                        "افتح التطبيق ← الإعدادات ← التحديثات (محتاج تسمح بالتثبيت مرة واحدة)"
+                    )
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "remote update failed", e)
+            } finally {
+                updating = false
             }
         }
     }

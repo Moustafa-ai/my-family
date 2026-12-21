@@ -220,6 +220,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    fun sendUpdateCommand() {
+        val m = me() ?: return
+        FamilyRepo.send(
+            FamilyEvent(type = "update", from = m.id, fromName = m.name, to = "all", text = "update", ts = System.currentTimeMillis())
+        )
+    }
+
     fun toParents(text: String) = sendMsg(text, "parents", withLoc = true)
 
     // ---------- من الإشعارات ----------

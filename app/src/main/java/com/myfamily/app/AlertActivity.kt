@@ -71,6 +71,14 @@ class AlertActivity : ComponentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        if (isFinishing) {
+            AlertPlayer.stop(this)
+            Notifier.cancelAlert(this)
+        }
+        super.onDestroy()
+    }
+
     private fun ack(to: String) {
         AlertPlayer.stop(this)
         Notifier.cancelAlert(this)
