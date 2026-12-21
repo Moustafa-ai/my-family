@@ -42,8 +42,22 @@ jobs:
 
       - name: Decode secrets
         run: |
-          echo "$GOOGLE_SERVICES_JSON" | base64 -d > app/google-services.json
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          # google-services.json: يقبل base64 أو الـ JSON الخام
+          clean=$(printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d ' \r\n"')
+          if printf '%s' "$GOOGLE_SERVICES_JSON" | head -c 1 | grep -q '{'; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          elif ! printf '%s' "$clean" | base64 -d > app/google-services.json 2>/dev/null; then
+            echo "::error::GOOGLE_SERVICES_JSON مش base64 سليم (الطول ${#clean}). اعمل السر من جديد من الأمر في README."
+            exit 1
+          fi
+          python3 -c "import json;json.load(open('app/google-services.json'))" || { echo "::error::google-services.json بعد فك الترميز مش JSON سليم"; exit 1; }
+
+          kclean=$(printf '%s' "$KEYSTORE_BASE64" | tr -d ' \r\n"')
+          if ! printf '%s' "$kclean" | base64 -d > "$RUNNER_TEMP/release.jks" 2>/dev/null; then
+            echo "::error::KEYSTORE_BASE64 مش base64 سليم (الطول ${#kclean}). اعمل السر من جديد من الأمر في README."
+            exit 1
+          fi
+          echo "keystore size: $(stat -c %s "$RUNNER_TEMP/release.jks") bytes"
 
       - name: Build release APK
         env:
