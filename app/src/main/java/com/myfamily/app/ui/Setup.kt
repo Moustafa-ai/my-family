@@ -156,7 +156,7 @@ fun PickMemberScreen(vm: AppViewModel) {
     if (addDialog) {
         AddMemberDialog(
             onDismiss = { addDialog = false },
-            onAdd = { n, r, e -> addDialog = false; vm.addMember(n, r, e, select = true) },
+            onAdd = { n, r, e -> addDialog = false; vm.addMember(n, r, e, select = members.isEmpty()) },
         )
     }
     pinFor?.let { m ->

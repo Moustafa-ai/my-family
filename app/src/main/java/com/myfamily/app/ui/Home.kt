@@ -165,6 +165,7 @@ fun ChildHome(vm: AppViewModel, me: Member) {
     val others = members.filter { it.id != me.id }
     var showSos by remember { mutableStateOf(false) }
     var showPin by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         GradientHeader {
@@ -176,10 +177,10 @@ fun ChildHome(vm: AppViewModel, me: Member) {
                     Text("عيلتك بتحبك 💜", color = Color.White.copy(alpha = 0.95f), fontSize = 15.sp)
                 }
                 Box(
-                    Modifier.size(40.dp).background(Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp))
-                        .clickable { showPin = true },
+                    Modifier.height(40.dp).background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                        .clickable { showPin = true }.padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text("🔒", fontSize = 18.sp) }
+                ) { Text("🔒 للأهل", fontSize = 14.sp, color = Color.White, fontWeight = FontWeight.ExtraBold) }
             }
         }
 
@@ -259,7 +260,24 @@ fun ChildHome(vm: AppViewModel, me: Member) {
             title = "إعدادات الأهل",
             check = vm::checkPin,
             onDismiss = { showPin = false },
-            onOk = { showPin = false; vm.screen.value = Screen.Settings },
+            onOk = { showPin = false; showMenu = true },
+        )
+    }
+    if (showMenu) {
+        AlertDialog(
+            onDismissRequest = { showMenu = false },
+            title = { Text("🔒 للأهل", fontWeight = FontWeight.ExtraBold) },
+            text = { Text("عايز تعمل إيه؟") },
+            confirmButton = {
+                TextButton(onClick = { showMenu = false; vm.screen.value = Screen.Settings }) {
+                    Text("⚙️ الإعدادات", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMenu = false; vm.switchMember() }) {
+                    Text("🔄 غيّر الشخص", fontWeight = FontWeight.Bold)
+                }
+            },
         )
     }
 }
