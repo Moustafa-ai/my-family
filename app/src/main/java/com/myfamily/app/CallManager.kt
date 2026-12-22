@@ -153,37 +153,42 @@ object CallManager {
     // ---------------- طالب المكالمة ----------------
     fun startOutgoing(ctx: Context, me: String, toId: String, toName: String, toEmoji: String) {
         if (state.value != CallUiState.Idle) return
-        ensureFactory(ctx)
         meId = me
         peerId = toId
         callId = UUID.randomUUID().toString()
         incoming = false
         remoteDescSet = false
         pendingRemoteIce.clear()
-        setAudioMode(ctx, true)
-        createPeerConnection(ctx)
-        state.value = CallUiState.Connecting(callId, toId, toName, toEmoji)
+        try {
+            ensureFactory(ctx)
+            setAudioMode(ctx, true)
+            createPeerConnection(ctx)
+            state.value = CallUiState.Connecting(callId, toId, toName, toEmoji)
 
-        pc?.createOffer(object : SdpObserver {
-            override fun onCreateSuccess(desc: SessionDescription) {
-                pc?.setLocalDescription(object : SdpObserver {
-                    override fun onSetSuccess() {
-                        sendSignal(type = "voip_offer", sdp = desc.description, sdpType = "offer")
-                    }
-                    override fun onSetFailure(e: String?) {}
-                    override fun onCreateSuccess(d: SessionDescription?) {}
-                    override fun onCreateFailure(e: String?) {}
-                }, desc)
+            pc?.createOffer(object : SdpObserver {
+                override fun onCreateSuccess(desc: SessionDescription) {
+                    pc?.setLocalDescription(object : SdpObserver {
+                        override fun onSetSuccess() {
+                            sendSignal(type = "voip_offer", sdp = desc.description, sdpType = "offer")
+                        }
+                        override fun onSetFailure(e: String?) { endCall("فشل بدء المكالمة", notifyPeer = false) }
+                        override fun onCreateSuccess(d: SessionDescription?) {}
+                        override fun onCreateFailure(e: String?) {}
+                    }, desc)
+                }
+                override fun onCreateFailure(e: String?) { endCall("فشل بدء المكالمة", notifyPeer = false) }
+                override fun onSetSuccess() {}
+                override fun onSetFailure(e: String?) {}
+            }, MediaConstraints())
+
+            ringTimeoutJob?.cancel()
+            ringTimeoutJob = scope.launch {
+                delay(RING_TIMEOUT_MS)
+                if (state.value is CallUiState.Connecting) endCall("محدش رد", notifyPeer = true)
             }
-            override fun onCreateFailure(e: String?) { endCall("فشل بدء المكالمة", notifyPeer = false) }
-            override fun onSetSuccess() {}
-            override fun onSetFailure(e: String?) {}
-        }, MediaConstraints())
-
-        ringTimeoutJob?.cancel()
-        ringTimeoutJob = scope.launch {
-            delay(RING_TIMEOUT_MS)
-            if (state.value is CallUiState.Connecting) endCall("محدش رد", notifyPeer = true)
+        } catch (e: Throwable) {
+            android.util.Log.e("CallManager", "startOutgoing failed", e)
+            endCall("التليفون مش بيدعم المكالمات", notifyPeer = false)
         }
     }
 
@@ -198,12 +203,18 @@ object CallManager {
             sendSignal(type = "voip_end")
             return
         }
-        ensureFactory(ctx)
         meId = me
         peerId = fromId
         callId = cid
         pendingOffer = sdp
         incoming = true
+        try {
+            ensureFactory(ctx)
+        } catch (e: Throwable) {
+            android.util.Log.e("CallManager", "ensureFactory failed", e)
+            endCall("التليفون مش بيدعم المكالمات", notifyPeer = true)
+            return
+        }
         state.value = CallUiState.Ringing(true, cid, fromId, fromName, fromEmoji)
         ringTimeoutJob?.cancel()
         ringTimeoutJob = scope.launch {
@@ -216,8 +227,14 @@ object CallManager {
         val offer = pendingOffer ?: return
         val s = state.value as? CallUiState.Ringing ?: return
         ringTimeoutJob?.cancel()
-        setAudioMode(ctx, true)
-        createPeerConnection(ctx)
+        try {
+            setAudioMode(ctx, true)
+            createPeerConnection(ctx)
+        } catch (e: Throwable) {
+            android.util.Log.e("CallManager", "accept failed", e)
+            endCall("فشل قبول المكالمة", notifyPeer = true)
+            return
+        }
         state.value = CallUiState.Connecting(callId, s.peerId, s.peerName, s.peerEmoji)
         pc?.setRemoteDescription(object : SdpObserver {
             override fun onSetSuccess() {
@@ -308,6 +325,21 @@ object CallManager {
                 callId = callId, sdp = sdp, sdpType = sdpType, ice = ice, ts = System.currentTimeMillis(),
             )
         )
+    }
+
+    /**
+     * شبكة أمان: لو مفيش مكالمة شغالة دلوقتي، يتأكد إن وضع الصوت في النظام طبيعي.
+     * بيصلّح أي أثر سايب من محاولة مكالمة فشلت أو اتقفلت فجأة قبل ما تتنضّف صح.
+     */
+    fun resetAudioIfIdle(ctx: Context) {
+        if (state.value == CallUiState.Idle) {
+            try {
+                val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                if (am.mode != AudioManager.MODE_NORMAL) am.mode = AudioManager.MODE_NORMAL
+                if (am.isSpeakerphoneOn) am.isSpeakerphoneOn = false
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun endCall(reason: String, notifyPeer: Boolean) {

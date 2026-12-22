@@ -64,6 +64,7 @@ class FamilyService : Service() {
     override fun onCreate() {
         super.onCreate()
         Notifier.ensureChannels(this)
+        CallManager.resetAudioIfIdle(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

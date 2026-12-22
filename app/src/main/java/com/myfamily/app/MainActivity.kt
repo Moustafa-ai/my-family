@@ -62,6 +62,7 @@ class MainActivity : FragmentActivity() {
         super.onResume()
         UiState.foreground = true
         if (FamilyRepo.signedIn && Prefs.memberId(this).isNotEmpty()) Perms.startService(this)
+        CallManager.resetAudioIfIdle(this)
         if (locked.value) promptAuth()
     }
 

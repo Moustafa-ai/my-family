@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.myfamily.app.AppViewModel
+import com.myfamily.app.Updater
 import com.myfamily.app.Screen
 import com.myfamily.app.data.Member
 import com.myfamily.app.data.visibleTo
@@ -209,6 +210,8 @@ fun ChildHome(vm: AppViewModel, me: Member) {
     var showSos by remember { mutableStateOf(false) }
     var showPin by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+    val upd by vm.update.collectAsState()
+    val updProgress by vm.updateProgress.collectAsState()
 
     Column(Modifier.fillMaxSize()) {
         GradientHeader {
@@ -264,6 +267,9 @@ fun ChildHome(vm: AppViewModel, me: Member) {
                     "👨‍👩‍👧‍👦 شات العيلة", { vm.screen.value = Screen.Chat("all") },
                     Modifier.fillMaxWidth(), brush = TealBrush, height = 64.dp, fontSize = 20,
                 )
+            }
+            item(span = { GridItemSpan(2) }) {
+                ChildUpdateRow(upd, updProgress, onCheck = { vm.checkUpdate(true) }, onInstall = { vm.downloadAndInstall() })
             }
             items(others, key = { it.id }) { m ->
                 ChildMemberCard(
@@ -322,6 +328,39 @@ fun ChildHome(vm: AppViewModel, me: Member) {
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun ChildUpdateRow(upd: Updater.Info?, progress: Int?, onCheck: () -> Unit, onInstall: () -> Unit) {
+    if (upd == null && progress == null) {
+        Surface(
+            onClick = onCheck,
+            shape = RoundedCornerShape(18.dp),
+            color = Color.White,
+            shadowElevation = 2.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                "🔄 دوّر على تحديث", color = Soft, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
+        return
+    }
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFE6E0FF)),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (progress != null) {
+                Text("⬇️ جاري تنزيل التحديث… $progress%", color = VioletDark, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth(), color = Violet)
+            } else if (upd != null) {
+                Text("🆕 في تحديث جديد v${upd.version}", color = VioletDark, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                BigButton("⬇️ نزّل وثبّت", onInstall, Modifier.fillMaxWidth(), brush = TealBrush, height = 44.dp, fontSize = 14)
+            }
+        }
     }
 }
 
