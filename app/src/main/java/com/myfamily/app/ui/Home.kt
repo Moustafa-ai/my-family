@@ -27,6 +27,7 @@ import com.myfamily.app.data.Member
 import com.myfamily.app.data.visibleTo
 import com.myfamily.app.timeAgo
 import com.myfamily.app.toast
+import com.myfamily.app.data.Prefs
 import com.myfamily.app.ui.ringerEmoji
 
 // ====================== شاشة الأهل ======================
@@ -39,7 +40,13 @@ fun ParentHome(vm: AppViewModel, me: Member) {
     val upd by vm.update.collectAsState()
     val others = members.filter { it.id != me.id }
     var infoFor by remember { mutableStateOf<Member?>(null) }
-    val inbox = events.filter { it.to == "parents" && it.from != me.id }.takeLast(5).reversed()
+    var clearedAt by remember { mutableLongStateOf(Prefs.inboxClearedAt(ctx)) }
+    val inbox = events
+        .filter {
+            it.to == "parents" && it.from != me.id && !it.deleted &&
+                it.ts > clearedAt && now - it.ts < 3 * 3600_000L
+        }
+        .takeLast(8).reversed()
     val sos = inbox.firstOrNull { it.type == "sos" && now - it.ts < 60 * 60_000L }
 
     Column(Modifier.fillMaxSize()) {
@@ -105,7 +112,16 @@ fun ParentHome(vm: AppViewModel, me: Member) {
                         elevation = CardDefaults.cardElevation(2.dp),
                     ) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("📬 من الأولاد", fontWeight = FontWeight.ExtraBold, color = Ink, fontSize = 16.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("📬 من الأولاد", fontWeight = FontWeight.ExtraBold, color = Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                                Text(
+                                    "✕ امسح القايمة", color = Soft, fontSize = 13.sp,
+                                    modifier = Modifier.clickable {
+                                        clearedAt = System.currentTimeMillis()
+                                        Prefs.setInboxClearedAt(ctx, clearedAt)
+                                    },
+                                )
+                            }
                             news.forEach { e ->
                                 Text("• ${e.fromName}: ${e.text}  ·  ${timeAgo(e.ts, now)}", color = Ink, fontSize = 14.sp)
                             }

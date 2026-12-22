@@ -201,6 +201,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return if (m.hasLoc) m.lat!! to m.lng!! else null
     }
 
+    fun sendVoice(to: String, b64: String, durationSec: Int) {
+        val m = me() ?: return
+        FamilyRepo.send(
+            FamilyEvent(
+                type = "msg", from = m.id, fromName = m.name, to = to,
+                text = "🎤 رسالة صوتية", voice = b64, durationSec = durationSec, ts = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    fun deleteMessage(id: String) = FamilyRepo.deleteEvent(id)
+
     fun sendMsg(text: String, to: String, withLoc: Boolean = false) {
         val m = me() ?: return
         if (text.isBlank()) return

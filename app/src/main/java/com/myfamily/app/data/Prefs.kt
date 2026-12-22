@@ -10,6 +10,8 @@ object Prefs {
     fun name(c: Context): String = sp(c).getString("name", "") ?: ""
     fun code(c: Context): String = sp(c).getString("code", "") ?: ""
     fun lastTs(c: Context): Long = sp(c).getLong("lastTs", 0L)
+    fun inboxClearedAt(c: Context): Long = sp(c).getLong("inboxCleared", 0L)
+    fun setInboxClearedAt(c: Context, t: Long) { sp(c).edit().putLong("inboxCleared", t).apply() }
     fun permsDone(c: Context): Boolean = sp(c).getBoolean("permsDone", false)
 
     fun lockEnabled(c: Context): Boolean = sp(c).getBoolean("lock", false)

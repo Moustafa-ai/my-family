@@ -151,9 +151,19 @@ object FamilyRepo {
     // ---------- Events ----------
     private fun DocumentSnapshot.toEvent(): FamilyEvent? {
         val ts = getLong("ts") ?: return null
+        val del = getBoolean("del") ?: false
+        if (del) {
+            return FamilyEvent(
+                id = id, type = getString("type") ?: "msg", from = getString("from") ?: "",
+                fromName = getString("fromName") ?: "", to = getString("to") ?: "all",
+                text = "🗑️ الرسالة اتمسحت", ts = ts, deleted = true,
+            )
+        }
         var text = getString("text") ?: ""
         var lat = getDouble("lat")
         var lng = getDouble("lng")
+        var voice: String? = null
+        var dur = 0
         val enc = getString("enc")
         if (enc != null) {
             val p = Crypto.decrypt(enc)
@@ -163,6 +173,7 @@ object FamilyRepo {
                     text = j.optString("t", "")
                     lat = if (j.has("la")) j.getDouble("la") else null
                     lng = if (j.has("ln")) j.getDouble("ln") else null
+                    if (j.has("v")) { voice = j.getString("v"); dur = j.optInt("d", 0) }
                 } catch (_: Exception) {
                 }
             } else {
@@ -179,6 +190,8 @@ object FamilyRepo {
             lat = lat,
             lng = lng,
             ts = ts,
+            voice = voice,
+            durationSec = dur,
         )
     }
 
@@ -213,14 +226,30 @@ object FamilyRepo {
         val payload = JSONObject().put("t", ev.text)
         ev.lat?.let { payload.put("la", it) }
         ev.lng?.let { payload.put("ln", it) }
+        ev.voice?.let { payload.put("v", it).put("d", ev.durationSec) }
         val enc = Crypto.encrypt(payload.toString())
         if (enc != null) {
             data["enc"] = enc
-        } else {
+        } else if (ev.voice == null) {
             data["text"] = ev.text
             ev.lat?.let { data["lat"] = it }
             ev.lng?.let { data["lng"] = it }
+        } else {
+            return // مفيش مفتاح تشفير دلوقتي؛ أمان الصوت أهم من إرساله بالغلط من غير تشفير
         }
         db.collection("events").add(data).addOnFailureListener { Log.w(TAG, "send failed", it) }
+    }
+
+    /** مسح شفاف: بيشيل المحتوى فعلياً ويسيب علامة "اتمسحت" يشوفها الكل، زي واتساب بالظبط. */
+    fun deleteEvent(id: String) {
+        db.collection("events").document(id).update(
+            mapOf(
+                "del" to true,
+                "enc" to FieldValue.delete(),
+                "text" to FieldValue.delete(),
+                "lat" to FieldValue.delete(),
+                "lng" to FieldValue.delete(),
+            )
+        ).addOnFailureListener { Log.w(TAG, "deleteEvent failed", it) }
     }
 }

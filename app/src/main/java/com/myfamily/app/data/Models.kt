@@ -36,6 +36,9 @@ data class FamilyEvent(
     val lat: Double? = null,
     val lng: Double? = null,
     val ts: Long = 0L,
+    val voice: String? = null,   // صوت الرسالة (base64) بعد فك التشفير
+    val durationSec: Int = 0,
+    val deleted: Boolean = false,
 )
 
 fun threadId(a: String, b: String): String =
