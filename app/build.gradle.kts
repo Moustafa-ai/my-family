@@ -75,4 +75,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
 
     implementation("org.osmdroid:osmdroid-android:6.1.20")
+
+    // مكالمات صوتية (WebRTC)
+    implementation("io.getstream:stream-webrtc-android:1.1.1")
 }

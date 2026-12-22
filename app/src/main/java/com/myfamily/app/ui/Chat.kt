@@ -75,6 +75,13 @@ fun ChatScreen(vm: AppViewModel, me: Member, to: String) {
         if (granted) { recording = recorder.start { finishRecording() }; recStartedAt = System.currentTimeMillis() }
         else toast(ctx, "محتاجين إذن الميكروفون عشان ترسل رسالة صوتية")
     }
+    val callMicLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            val peer = byId[to]
+            com.myfamily.app.CallManager.startOutgoing(ctx, me.id, to, peer?.name ?: "", peer?.emoji ?: "🙂")
+            ctx.startActivity(android.content.Intent(ctx, com.myfamily.app.CallActivity::class.java))
+        } else toast(ctx, "محتاجين إذن الميكروفون عشان تعمل مكالمة")
+    }
 
     DisposableEffect(to) {
         UiState.openThread = to
@@ -89,13 +96,38 @@ fun ChatScreen(vm: AppViewModel, me: Member, to: String) {
     }
 
     Column(Modifier.fillMaxSize().imePadding()) {
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item { SelChip("👨‍👩‍👧‍👦 العيلة", to == "all") { vm.screen.value = com.myfamily.app.Screen.Chat("all") } }
-            items(members.filter { it.id != me.id }, key = { it.id }) { m ->
-                SelChip("${m.emoji} ${m.name}", to == m.id) { vm.screen.value = com.myfamily.app.Screen.Chat(m.id) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LazyRow(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item { SelChip("👨‍👩‍👧‍👦 العيلة", to == "all") { vm.screen.value = com.myfamily.app.Screen.Chat("all") } }
+                items(members.filter { it.id != me.id }, key = { it.id }) { m ->
+                    SelChip("${m.emoji} ${m.name}", to == m.id) { vm.screen.value = com.myfamily.app.Screen.Chat(m.id) }
+                }
+            }
+            if (to != "all") {
+                val callState by com.myfamily.app.CallManager.state.collectAsState()
+                val peer = byId[to]
+                RoundAction(
+                    "📞", Teal.copy(alpha = 0.25f),
+                    {
+                        if (callState != com.myfamily.app.CallUiState.Idle) {
+                            toast(ctx, "في مكالمة شغالة بالفعل")
+                        } else {
+                            val ok = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                            if (ok) {
+                                com.myfamily.app.CallManager.startOutgoing(ctx, me.id, to, peer?.name ?: "", peer?.emoji ?: "🙂")
+                                ctx.startActivity(android.content.Intent(ctx, com.myfamily.app.CallActivity::class.java))
+                            } else {
+                                callMicLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        }
+                    },
+                    44.dp,
+                )
+                Spacer(Modifier.width(12.dp))
             }
         }
 

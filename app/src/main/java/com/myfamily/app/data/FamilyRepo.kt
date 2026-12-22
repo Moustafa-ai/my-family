@@ -164,6 +164,10 @@ object FamilyRepo {
         var lng = getDouble("lng")
         var voice: String? = null
         var dur = 0
+        var callId = ""
+        var sdp: String? = null
+        var sdpType: String? = null
+        var ice: String? = null
         val enc = getString("enc")
         if (enc != null) {
             val p = Crypto.decrypt(enc)
@@ -174,6 +178,10 @@ object FamilyRepo {
                     lat = if (j.has("la")) j.getDouble("la") else null
                     lng = if (j.has("ln")) j.getDouble("ln") else null
                     if (j.has("v")) { voice = j.getString("v"); dur = j.optInt("d", 0) }
+                    callId = j.optString("cid", "")
+                    if (j.has("sdp")) sdp = j.getString("sdp")
+                    if (j.has("sdpt")) sdpType = j.getString("sdpt")
+                    if (j.has("ice")) ice = j.getString("ice")
                 } catch (_: Exception) {
                 }
             } else {
@@ -192,6 +200,10 @@ object FamilyRepo {
             ts = ts,
             voice = voice,
             durationSec = dur,
+            callId = callId,
+            sdp = sdp,
+            sdpType = sdpType,
+            ice = ice,
         )
     }
 
@@ -227,6 +239,10 @@ object FamilyRepo {
         ev.lat?.let { payload.put("la", it) }
         ev.lng?.let { payload.put("ln", it) }
         ev.voice?.let { payload.put("v", it).put("d", ev.durationSec) }
+        if (ev.callId.isNotEmpty()) payload.put("cid", ev.callId)
+        ev.sdp?.let { payload.put("sdp", it) }
+        ev.sdpType?.let { payload.put("sdpt", it) }
+        ev.ice?.let { payload.put("ice", it) }
         val enc = Crypto.encrypt(payload.toString())
         if (enc != null) {
             data["enc"] = enc

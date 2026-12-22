@@ -124,6 +124,16 @@ class FamilyService : Service() {
         when (ev.type) {
             "update" -> remoteUpdate()
             "set_ringer" -> setRingerNormal()
+            "voip_offer" -> {
+                val sdp = ev.sdp
+                if (age < 35_000L && sdp != null) {
+                    CallManager.incomingOffer(this, me, ev.from, ev.fromName, "🙂", ev.callId, sdp)
+                    startActivity(Intent(this, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+            "voip_answer" -> ev.sdp?.let { CallManager.onRemoteAnswer(ev.callId, it) }
+            "voip_ice" -> ev.ice?.let { CallManager.onRemoteIce(ev.callId, it) }
+            "voip_end" -> CallManager.onRemoteEnd(ev.callId)
             "call", "sos" -> {
                 if (ev.id == lastAlarmId) return
                 lastAlarmId = ev.id

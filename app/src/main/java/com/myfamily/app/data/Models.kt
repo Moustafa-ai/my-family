@@ -39,6 +39,11 @@ data class FamilyEvent(
     val voice: String? = null,   // صوت الرسالة (base64) بعد فك التشفير
     val durationSec: Int = 0,
     val deleted: Boolean = false,
+    // إشارات مكالمة صوتية (WebRTC)
+    val callId: String = "",
+    val sdp: String? = null,
+    val sdpType: String? = null, // "offer" | "answer"
+    val ice: String? = null,     // JSON: sdpMid/sdpMLineIndex/candidate
 )
 
 fun threadId(a: String, b: String): String =
