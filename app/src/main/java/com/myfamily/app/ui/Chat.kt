@@ -108,12 +108,14 @@ fun ChatScreen(vm: AppViewModel, me: Member, to: String) {
                 }
             }
             if (to != "all") {
-                val callState by com.myfamily.app.CallManager.state.collectAsState()
+                // ملحوظة: مش بنعمل collectAsState هنا عشان فتح شاشة الشات لوحدها
+                // ميجبرش التطبيق يحمّل كلاسات الـ WebRTC؛ بنتأكد من حالة المكالمة
+                // وقت الضغط على الزرار بس
                 val peer = byId[to]
                 RoundAction(
                     "📞", Teal.copy(alpha = 0.25f),
                     {
-                        if (callState != com.myfamily.app.CallUiState.Idle) {
+                        if (com.myfamily.app.CallManager.state.value != com.myfamily.app.CallUiState.Idle) {
                             toast(ctx, "في مكالمة شغالة بالفعل")
                         } else {
                             val ok = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED

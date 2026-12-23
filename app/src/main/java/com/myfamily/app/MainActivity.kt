@@ -8,7 +8,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.biometric.BiometricPrompt
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
@@ -16,6 +19,7 @@ import androidx.fragment.app.FragmentActivity
 import com.myfamily.app.data.FamilyRepo
 import com.myfamily.app.data.Prefs
 import com.myfamily.app.ui.AppRoot
+import com.myfamily.app.ui.CrashDialog
 import com.myfamily.app.ui.LockScreen
 import com.myfamily.app.ui.MyFamilyTheme
 
@@ -34,6 +38,11 @@ class MainActivity : FragmentActivity() {
             MyFamilyTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     if (locked.value) LockScreen(onUnlock = { promptAuth() }) else AppRoot(vm)
+                    var crash by remember { mutableStateOf(CrashReporter.lastCrash(this@MainActivity)) }
+                    val c = crash
+                    if (c != null) {
+                        CrashDialog(this@MainActivity, c, onDismiss = { crash = null })
+                    }
                 }
             }
         }

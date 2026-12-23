@@ -7,6 +7,7 @@ import java.io.File
 class MyFamilyApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        CrashReporter.install(this)
         Notifier.ensureChannels(this)
         Crypto.init(this)
         Thread { Crypto.warm() }.start()
