@@ -2,6 +2,7 @@ package com.myfamily.app
 
 import android.content.Context
 import android.media.AudioManager
+import android.util.Base64
 import com.myfamily.app.data.FamilyEvent
 import com.myfamily.app.data.FamilyRepo
 import com.myfamily.app.data.Prefs
@@ -23,6 +24,8 @@ import org.webrtc.PeerConnectionFactory
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import java.util.UUID
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 sealed interface CallUiState {
     data object Idle : CallUiState
@@ -54,6 +57,8 @@ object CallManager {
     private var remoteDescSet = false
     private var muted = false
     private var connectedAt = 0L
+    @Volatile private var localRelay = false
+    @Volatile private var remoteRelay = false
     private var speakerOn = true
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -74,16 +79,30 @@ object CallManager {
         factory = PeerConnectionFactory.builder().createPeerConnectionFactory()
     }
 
-    private fun iceServers(): List<PeerConnection.IceServer> = listOf(
-        PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
-        // TURN عام مجاني (openrelay) للحالات اللي NAT بيمنع الاتصال المباشر فيها
-        PeerConnection.IceServer.builder("turn:openrelay.metered.ca:80")
-            .setUsername("openrelayproject").setPassword("openrelayproject").createIceServer(),
-        PeerConnection.IceServer.builder("turn:openrelay.metered.ca:443")
-            .setUsername("openrelayproject").setPassword("openrelayproject").createIceServer(),
-        PeerConnection.IceServer.builder("turn:openrelay.metered.ca:443?transport=tcp")
-            .setUsername("openrelayproject").setPassword("openrelayproject").createIceServer(),
-    )
+    /**
+     * STUN + سيرفر تحويل (TURN) مجاني من Open Relay، لازم لما طرف يكون على شبكة المحمول.
+     * بيستخدم طريقة "السر المشترك": اسم المستخدم وقت انتهاء الصلاحية، وكلمة السر HMAC-SHA1 ليه.
+     * الصوت مشفّر بين الموبايلين، والسيرفر بيعدّيه بس.
+     */
+    private fun iceServers(): List<PeerConnection.IceServer> {
+        val user = (System.currentTimeMillis() / 1000 + 24 * 3600).toString()
+        val mac = Mac.getInstance("HmacSHA1")
+        mac.init(SecretKeySpec("openrelayprojectsecret".toByteArray(), "HmacSHA1"))
+        val pass = Base64.encodeToString(mac.doFinal(user.toByteArray()), Base64.NO_WRAP)
+        val host = "staticauth.openrelay.metered.ca"
+        val turn = listOf(
+            "turn:$host:80", "turn:$host:80?transport=tcp",
+            "turn:$host:443", "turns:$host:443?transport=tcp",
+        ).map { PeerConnection.IceServer.builder(it).setUsername(user).setPassword(pass).createIceServer() }
+        return listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()) + turn
+    }
+
+    /** سبب مفهوم لفشل الاتصال، حسب مين قدر يوصل لسيرفر التحويل. */
+    private fun failReason(): String = "فشل الاتصال\n" + when {
+        !localRelay -> "الموبايل ده مقدرش يوصل لسيرفر التحويل"
+        !remoteRelay -> "الطرف التاني مقدرش يوصل لسيرفر التحويل"
+        else -> "السيرفر شغال بس الصوت ما اتوصلش"
+    }
 
     private fun setAudioMode(ctx: Context, inCall: Boolean) {
         try {
@@ -108,6 +127,7 @@ object CallManager {
             },
             object : PeerConnection.Observer {
                 override fun onIceCandidate(c: IceCandidate) {
+                    if (c.sdp.contains(" typ relay")) localRelay = true
                     val json = JSONObject()
                         .put("mid", c.sdpMid ?: "")
                         .put("mline", c.sdpMLineIndex)
@@ -118,10 +138,12 @@ object CallManager {
 
                 override fun onIceCandidatesRemoved(c: Array<out IceCandidate>) {}
                 override fun onIceConnectionChange(s: PeerConnection.IceConnectionState) {
-                    if (s == PeerConnection.IceConnectionState.CONNECTED) {
+                    if (s == PeerConnection.IceConnectionState.CONNECTED ||
+                        s == PeerConnection.IceConnectionState.COMPLETED
+                    ) {
                         scope.launch { onConnected() }
                     } else if (s == PeerConnection.IceConnectionState.FAILED) {
-                        scope.launch { endCall("فشل الاتصال", notifyPeer = true) }
+                        scope.launch { endCall(failReason(), notifyPeer = true) }
                     }
                 }
                 override fun onIceConnectionReceivingChange(b: Boolean) {}
@@ -162,6 +184,8 @@ object CallManager {
         incoming = false
         appCtx = ctx.applicationContext
         connectedAt = 0L
+        localRelay = false
+        remoteRelay = false
         remoteDescSet = false
         pendingRemoteIce.clear()
         try {
@@ -217,6 +241,8 @@ object CallManager {
         incoming = true
         appCtx = ctx.applicationContext
         connectedAt = 0L
+        localRelay = false
+        remoteRelay = false
         remoteDescSet = false
         pendingRemoteIce.clear()
         try {
@@ -253,12 +279,11 @@ object CallManager {
         // لو الاتصال ما اكتملش خلال المهلة نقفل بدل ما الشاشة تفضل معلقة
         ringTimeoutJob = scope.launch {
             delay(RING_TIMEOUT_MS)
-            if (state.value is CallUiState.Connecting) endCall("فشل الاتصال", notifyPeer = true)
+            if (state.value is CallUiState.Connecting) endCall(failReason(), notifyPeer = true)
         }
         pc?.setRemoteDescription(object : SdpObserver {
             override fun onSetSuccess() {
-                remoteDescSet = true
-                drainRemoteIce()
+                scope.launch { remoteDescSet = true; drainRemoteIce() }
                 pc?.createAnswer(object : SdpObserver {
                     override fun onCreateSuccess(desc: SessionDescription) {
                         pc?.setLocalDescription(object : SdpObserver {
@@ -292,10 +317,10 @@ object CallManager {
         ringTimeoutJob?.cancel()
         ringTimeoutJob = scope.launch {
             delay(RING_TIMEOUT_MS)
-            if (state.value is CallUiState.Connecting) endCall("فشل الاتصال", notifyPeer = true)
+            if (state.value is CallUiState.Connecting) endCall(failReason(), notifyPeer = true)
         }
         pc?.setRemoteDescription(object : SdpObserver {
-            override fun onSetSuccess() { remoteDescSet = true; drainRemoteIce() }
+            override fun onSetSuccess() { scope.launch { remoteDescSet = true; drainRemoteIce() } }
             override fun onSetFailure(e: String?) {}
             override fun onCreateSuccess(d: SessionDescription?) {}
             override fun onCreateFailure(e: String?) {}
@@ -306,6 +331,7 @@ object CallManager {
         if (cid != callId) return
         try {
             val j = JSONObject(json)
+            if (j.getString("cand").contains(" typ relay")) remoteRelay = true
             val cand = IceCandidate(j.getString("mid"), j.getInt("mline"), j.getString("cand"))
             if (remoteDescSet) pc?.addIceCandidate(cand) else pendingRemoteIce.add(cand)
         } catch (_: Exception) {
@@ -323,6 +349,7 @@ object CallManager {
             "declined" -> endCall("مرفوضة", notifyPeer = false, status = "declined")
             "busy" -> endCall("مشغول", notifyPeer = false, status = "busy")
             "missed" -> endCall("محدش رد", notifyPeer = false, status = "missed")
+            "failed" -> endCall(failReason(), notifyPeer = false)
             else -> endCall("أنهى المكالمة", notifyPeer = false, status = "cancelled")
         }
     }
@@ -412,6 +439,6 @@ object CallManager {
         peerId = ""
         callId = ""
         state.value = CallUiState.Ended(reason)
-        scope.launch { delay(1200); if (state.value is CallUiState.Ended) state.value = CallUiState.Idle }
+        scope.launch { delay(if (reason.startsWith("فشل")) 6000L else 1200L); if (state.value is CallUiState.Ended) state.value = CallUiState.Idle }
     }
 }
