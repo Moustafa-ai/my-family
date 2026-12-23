@@ -103,6 +103,18 @@ fun IconAction(
 }
 
 @Composable
+fun PillAction(text: String, color: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .height(44.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(color.copy(alpha = 0.12f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = color, fontWeight = FontWeight.Bold, fontSize = 14.sp) }
+}
+
+@Composable
 fun SelChip(text: String, selected: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
