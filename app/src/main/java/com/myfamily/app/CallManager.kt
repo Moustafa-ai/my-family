@@ -2,10 +2,10 @@ package com.myfamily.app
 
 import android.content.Context
 import android.media.AudioManager
-import android.util.Base64
 import com.myfamily.app.data.FamilyEvent
 import com.myfamily.app.data.FamilyRepo
 import com.myfamily.app.data.Prefs
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -13,6 +13,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
@@ -24,8 +25,6 @@ import org.webrtc.PeerConnectionFactory
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import java.util.UUID
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 
 sealed interface CallUiState {
     data object Idle : CallUiState
@@ -79,26 +78,75 @@ object CallManager {
         factory = PeerConnectionFactory.builder().createPeerConnectionFactory()
     }
 
-    /**
-     * STUN + سيرفر تحويل (TURN) مجاني من Open Relay، لازم لما طرف يكون على شبكة المحمول.
-     * بيستخدم طريقة "السر المشترك": اسم المستخدم وقت انتهاء الصلاحية، وكلمة السر HMAC-SHA1 ليه.
-     * الصوت مشفّر بين الموبايلين، والسيرفر بيعدّيه بس.
-     */
-    private fun iceServers(): List<PeerConnection.IceServer> {
-        val user = (System.currentTimeMillis() / 1000 + 24 * 3600).toString()
-        val mac = Mac.getInstance("HmacSHA1")
-        mac.init(SecretKeySpec("openrelayprojectsecret".toByteArray(), "HmacSHA1"))
-        val pass = Base64.encodeToString(mac.doFinal(user.toByteArray()), Base64.NO_WRAP)
-        val host = "staticauth.openrelay.metered.ca"
-        val turn = listOf(
-            "turn:$host:80", "turn:$host:80?transport=tcp",
-            "turn:$host:443", "turns:$host:443?transport=tcp",
-        ).map { PeerConnection.IceServer.builder(it).setUsername(user).setPassword(pass).createIceServer() }
-        return listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()) + turn
+    private val stun: PeerConnection.IceServer
+        get() = PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
+    @Volatile private var turnError = ""
+
+    /** STUN + سيرفر التحويل المتسجل في الإعدادات. لو مش متاح بنكمل بالاتصال المباشر. */
+    private suspend fun iceServers(): List<PeerConnection.IceServer> = try {
+        turnError = ""
+        listOf(stun) + TurnConfig.fetch()
+    } catch (e: Exception) {
+        turnError = e.message ?: ""
+        listOf(stun)
+    }
+
+    /** اختبار من الإعدادات: هل نقدر ناخد عنوان تحويل (relay) فعلاً؟ من غير ميكروفون. */
+    suspend fun testRelay(ctx: Context): String {
+        val servers = try { TurnConfig.fetch() } catch (e: Exception) { return "❌ ${e.message}" }
+        var conn: PeerConnection? = null
+        return try {
+            ensureFactory(ctx)
+            val found = CompletableDeferred<Boolean>()
+            conn = factory?.createPeerConnection(
+                PeerConnection.RTCConfiguration(servers).apply {
+                    sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+                    iceTransportsType = PeerConnection.IceTransportsType.RELAY
+                },
+                object : PeerConnection.Observer {
+                    override fun onIceCandidate(c: IceCandidate) {
+                        if (c.sdp.contains(" typ relay")) found.complete(true)
+                    }
+                    override fun onIceCandidatesRemoved(c: Array<out IceCandidate>) {}
+                    override fun onIceConnectionChange(s: PeerConnection.IceConnectionState) {}
+                    override fun onIceConnectionReceivingChange(b: Boolean) {}
+                    override fun onIceGatheringChange(s: PeerConnection.IceGatheringState) {}
+                    override fun onSignalingChange(s: PeerConnection.SignalingState) {}
+                    override fun onAddStream(s: MediaStream) {}
+                    override fun onRemoveStream(s: MediaStream) {}
+                    override fun onDataChannel(d: org.webrtc.DataChannel) {}
+                    override fun onRenegotiationNeeded() {}
+                    override fun onAddTrack(r: org.webrtc.RtpReceiver, s: Array<out MediaStream>) {}
+                },
+            )
+            val pcTest = conn ?: return "❌ مقدرتش أبدأ الاختبار"
+            pcTest.createDataChannel("test", org.webrtc.DataChannel.Init())
+            pcTest.createOffer(object : SdpObserver {
+                override fun onCreateSuccess(desc: SessionDescription) {
+                    pcTest.setLocalDescription(object : SdpObserver {
+                        override fun onSetSuccess() {}
+                        override fun onSetFailure(e: String?) { found.complete(false) }
+                        override fun onCreateSuccess(d: SessionDescription?) {}
+                        override fun onCreateFailure(e: String?) {}
+                    }, desc)
+                }
+                override fun onCreateFailure(e: String?) { found.complete(false) }
+                override fun onSetSuccess() {}
+                override fun onSetFailure(e: String?) {}
+            }, MediaConstraints())
+            if (withTimeoutOrNull(12_000) { found.await() } == true) "✅ السيرفر شغال، جرّب المكالمة"
+            else "❌ البيانات وصلت بس السيرفر ما ردش من الشبكة دي"
+        } catch (e: Throwable) {
+            "❌ الاختبار فشل على الموبايل ده"
+        } finally {
+            try { conn?.close() } catch (_: Exception) {}
+            try { conn?.dispose() } catch (_: Exception) {}
+        }
     }
 
     /** سبب مفهوم لفشل الاتصال، حسب مين قدر يوصل لسيرفر التحويل. */
     private fun failReason(): String = "فشل الاتصال\n" + when {
+        turnError.isNotEmpty() -> turnError
         !localRelay -> "الموبايل ده مقدرش يوصل لسيرفر التحويل"
         !remoteRelay -> "الطرف التاني مقدرش يوصل لسيرفر التحويل"
         else -> "السيرفر شغال بس الصوت ما اتوصلش"
@@ -118,11 +166,11 @@ object CallManager {
         }
     }
 
-    private fun createPeerConnection(ctx: Context) {
+    private fun createPeerConnection(ctx: Context, servers: List<PeerConnection.IceServer>) {
         val f = factory ?: return
         val constraints = MediaConstraints()
         val conn = f.createPeerConnection(
-            PeerConnection.RTCConfiguration(iceServers()).apply {
+            PeerConnection.RTCConfiguration(servers).apply {
                 sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             },
             object : PeerConnection.Observer {
@@ -188,11 +236,24 @@ object CallManager {
         remoteRelay = false
         remoteDescSet = false
         pendingRemoteIce.clear()
+        val cid = callId
+        state.value = CallUiState.Connecting(cid, toId, toName, toEmoji)
+        ringTimeoutJob?.cancel()
+        ringTimeoutJob = scope.launch {
+            delay(RING_TIMEOUT_MS)
+            if (state.value is CallUiState.Connecting) endCall("محدش رد", notifyPeer = true, status = "missed")
+        }
+        scope.launch {
+            val servers = iceServers()
+            if (callId == cid) placeOffer(ctx.applicationContext, servers) // ممكن تكون اتلغت أثناء الانتظار
+        }
+    }
+
+    private fun placeOffer(ctx: Context, servers: List<PeerConnection.IceServer>) {
         try {
             ensureFactory(ctx)
             setAudioMode(ctx, true)
-            createPeerConnection(ctx)
-            state.value = CallUiState.Connecting(callId, toId, toName, toEmoji)
+            createPeerConnection(ctx, servers)
 
             pc?.createOffer(object : SdpObserver {
                 override fun onCreateSuccess(desc: SessionDescription) {
@@ -209,12 +270,6 @@ object CallManager {
                 override fun onSetSuccess() {}
                 override fun onSetFailure(e: String?) {}
             }, MediaConstraints())
-
-            ringTimeoutJob?.cancel()
-            ringTimeoutJob = scope.launch {
-                delay(RING_TIMEOUT_MS)
-                if (state.value is CallUiState.Connecting) endCall("محدش رد", notifyPeer = true, status = "missed")
-            }
         } catch (e: Throwable) {
             android.util.Log.e("CallManager", "startOutgoing failed", e)
             endCall("التليفون مش بيدعم المكالمات", notifyPeer = false)
@@ -267,19 +322,27 @@ object CallManager {
         val s = state.value as? CallUiState.Ringing ?: return
         ringTimeoutJob?.cancel()
         stopRinging()
-        try {
-            setAudioMode(ctx, true)
-            createPeerConnection(ctx)
-        } catch (e: Throwable) {
-            android.util.Log.e("CallManager", "accept failed", e)
-            endCall("فشل قبول المكالمة", notifyPeer = true)
-            return
-        }
-        state.value = CallUiState.Connecting(callId, s.peerId, s.peerName, s.peerEmoji)
+        val cid = callId
+        state.value = CallUiState.Connecting(cid, s.peerId, s.peerName, s.peerEmoji)
         // لو الاتصال ما اكتملش خلال المهلة نقفل بدل ما الشاشة تفضل معلقة
         ringTimeoutJob = scope.launch {
             delay(RING_TIMEOUT_MS)
             if (state.value is CallUiState.Connecting) endCall(failReason(), notifyPeer = true)
+        }
+        scope.launch {
+            val servers = iceServers()
+            if (callId == cid) answerOffer(ctx.applicationContext, offer, servers)
+        }
+    }
+
+    private fun answerOffer(ctx: Context, offer: String, servers: List<PeerConnection.IceServer>) {
+        try {
+            setAudioMode(ctx, true)
+            createPeerConnection(ctx, servers)
+        } catch (e: Throwable) {
+            android.util.Log.e("CallManager", "accept failed", e)
+            endCall("فشل قبول المكالمة", notifyPeer = true)
+            return
         }
         pc?.setRemoteDescription(object : SdpObserver {
             override fun onSetSuccess() {

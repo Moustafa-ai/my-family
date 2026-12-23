@@ -99,6 +99,8 @@ fun SettingsScreen(vm: AppViewModel, me: Member) {
             )
         }
 
+        if (me.admin) TurnCard()
+
         UpdateCard(vm, version, me)
 
         SettingCard("🚪 الحساب") {

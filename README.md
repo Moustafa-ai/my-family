@@ -134,3 +134,7 @@ keytool -genkeypair -v -keystore myfamily.jks -alias myfamily -keyalg RSA -keysi
 ## تحديث: المكالمات بين شبكة المحمول والـWi-Fi
 - بيانات سيرفر التحويل (TURN) المجاني اتغيرت لطريقة `staticauth.openrelay.metered.ca`.
 - لو المكالمة فشلت، الشاشة بتقول السبب.
+
+## تحديث: سيرفر المكالمات (Metered)
+- الأدمن: الإعدادات ← "سيرفر المكالمات" ← اسم التطبيق والـAPI Key ← احفظ ← اختبر.
+- المفتاح بيتحفظ مشفّر في Firestore (`config/turn`)، مش في الكود. متحطوش في GitHub.
