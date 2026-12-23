@@ -44,6 +44,13 @@ data class FamilyEvent(
     val sdp: String? = null,
     val sdpType: String? = null, // "offer" | "answer"
     val ice: String? = null,     // JSON: sdpMid/sdpMLineIndex/candidate
+    val pending: Boolean = false, // لسه ما وصلتش للسيرفر
+)
+
+/** مؤشرات "اتشافت" و"اتسمع" لفرد واحد. seen: معرّف المحادثة ← وقت آخر رسالة شافها. */
+data class Receipt(
+    val seen: Map<String, Long> = emptyMap(),
+    val heard: Set<String> = emptySet(),
 )
 
 fun threadId(a: String, b: String): String =

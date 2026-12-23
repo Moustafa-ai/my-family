@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -48,8 +50,8 @@ fun Avatar(emoji: String, color: Color, size: Dp = 56.dp, modifier: Modifier = M
         modifier
             .size(size)
             .clip(CircleShape)
-            .background(color.copy(alpha = 0.18f))
-            .border(3.dp, color, CircleShape),
+            .background(color.copy(alpha = 0.16f))
+            .border(1.5.dp, color.copy(alpha = 0.7f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Text(emoji, fontSize = (size.value * 0.5f).sp)
@@ -63,40 +65,41 @@ fun BigButton(
     modifier: Modifier = Modifier,
     brush: Brush = HeaderBrush,
     textColor: Color = Color.White,
-    height: Dp = 60.dp,
-    fontSize: Int = 20,
+    height: Dp = 56.dp,
+    fontSize: Int = 17,
     enabled: Boolean = true,
 ) {
     Box(
         modifier
             .height(height)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(brush, alpha = if (enabled) 1f else 0.45f)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = textColor, fontSize = fontSize.sp, fontWeight = FontWeight.ExtraBold)
+        Text(text, color = textColor, fontSize = fontSize.sp, fontWeight = FontWeight.Bold)
     }
 }
 
+/** زرار دايري بأيقونة، ومعاه اسم تحته لو label مش فاضي. */
 @Composable
-fun RoundAction(emoji: String, color: Color, onClick: () -> Unit, size: Dp = 42.dp) {
-    Box(
-        Modifier.size(size).clip(CircleShape).background(color).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { Text(emoji, fontSize = (size.value * 0.48f).sp) }
-}
-
-@Composable
-fun PillAction(text: String, color: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .height(44.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(color.copy(alpha = 0.14f))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { Text(text, color = color, fontWeight = FontWeight.Bold, fontSize = 14.sp) }
+fun IconAction(
+    icon: ImageVector, label: String, color: Color, onClick: () -> Unit,
+    modifier: Modifier = Modifier, size: Dp = 46.dp, filled: Boolean = false,
+) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(size).clip(CircleShape)
+                .background(if (filled) color else color.copy(alpha = 0.12f))
+                .clickable(onClickLabel = label, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = label, tint = if (filled) Color.White else color, modifier = Modifier.size(size * 0.5f))
+        }
+        if (label.isNotEmpty()) {
+            Text(label, color = Ink, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 4.dp))
+        }
+    }
 }
 
 @Composable
@@ -105,7 +108,7 @@ fun SelChip(text: String, selected: Boolean, onClick: () -> Unit) {
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
         color = if (selected) Violet else Lilac,
-        border = if (selected) null else BorderStroke(1.dp, Color(0xFFDCD5FF)),
+        border = if (selected) null else BorderStroke(1.dp, Violet.copy(alpha = 0.2f)),
     ) {
         Text(
             text,
@@ -134,7 +137,7 @@ fun GradientHeader(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .background(HeaderBrush, RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
+            .background(HeaderBrush, RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
             .statusBarsPadding()
             .padding(horizontal = 20.dp, vertical = 18.dp),
         content = content,

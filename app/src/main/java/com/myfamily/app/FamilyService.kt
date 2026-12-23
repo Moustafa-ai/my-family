@@ -134,7 +134,10 @@ class FamilyService : Service() {
             }
             "voip_answer" -> ev.sdp?.let { CallManager.onRemoteAnswer(ev.callId, it) }
             "voip_ice" -> ev.ice?.let { CallManager.onRemoteIce(ev.callId, it) }
-            "voip_end" -> CallManager.onRemoteEnd(ev.callId)
+            "voip_end" -> CallManager.onRemoteEnd(ev.callId, ev.text)
+            "calllog" -> if (ev.text == "missed" || ev.text == "cancelled" || ev.text == "busy") {
+                Notifier.showMissedCall(this, ev)
+            }
             "call", "sos" -> {
                 if (ev.id == lastAlarmId) return
                 lastAlarmId = ev.id

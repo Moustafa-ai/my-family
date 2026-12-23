@@ -5,12 +5,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,14 +21,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.myfamily.app.AppViewModel
-import com.myfamily.app.Updater
 import com.myfamily.app.Screen
 import com.myfamily.app.data.Member
 import com.myfamily.app.data.visibleTo
 import com.myfamily.app.timeAgo
 import com.myfamily.app.toast
 import com.myfamily.app.data.Prefs
-import com.myfamily.app.ui.ringerEmoji
 
 // ====================== شاشة الأهل ======================
 @Composable
@@ -41,6 +38,7 @@ fun ParentHome(vm: AppViewModel, me: Member) {
     val upd by vm.update.collectAsState()
     val others = members.filter { it.id != me.id }
     var infoFor by remember { mutableStateOf<Member?>(null) }
+    val startCall = rememberStartCall(me, members)
     var clearedAt by remember { mutableLongStateOf(Prefs.inboxClearedAt(ctx)) }
     val inbox = events
         .filter {
@@ -142,7 +140,8 @@ fun ParentHome(vm: AppViewModel, me: Member) {
                 MemberRow(
                     m, now,
                     onChat = { vm.screen.value = Screen.Chat(m.id) },
-                    onCall = { vm.callMember(m.id); toast(ctx, "ناديت على ${m.name} 📣") },
+                    onCall = { startCall(m.id) },
+                    onNudge = { vm.callMember(m.id); toast(ctx, "ناديت على ${m.name} 📣") },
                     onMap = {
                         if (m.hasLoc) vm.screen.value = Screen.Places(m.id)
                         else toast(ctx, "مفيش موقع لـ ${m.name} لحد دلوقتي")
@@ -158,41 +157,46 @@ fun ParentHome(vm: AppViewModel, me: Member) {
 
 @Composable
 private fun MemberRow(
-    m: Member, now: Long, onChat: () -> Unit, onCall: () -> Unit, onMap: () -> Unit,
-    onInfo: () -> Unit, onFixRinger: () -> Unit,
+    m: Member, now: Long, onChat: () -> Unit, onCall: () -> Unit, onNudge: () -> Unit, onMap: () -> Unit,
+    onInfo: (() -> Unit)? = null, onFixRinger: (() -> Unit)? = null,
 ) {
     val c = m.composeColor()
     Card(
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(3.dp),
+        elevation = CardDefaults.cardElevation(1.dp),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.clickable(onClick = onInfo)) { Avatar(m.emoji, c, 64.dp) }
-                Spacer(Modifier.width(14.dp))
+                Box(Modifier.clickable(enabled = onInfo != null) { onInfo?.invoke() }) { Avatar(m.emoji, c, 56.dp) }
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(m.name, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Ink)
+                        Text(m.name, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val re = ringerEmoji(m)
                         if (re.isNotEmpty()) {
                             Spacer(Modifier.width(6.dp))
-                            Text(re, fontSize = 16.sp)
+                            Text(re, fontSize = 14.sp)
                         }
                     }
-                    Text(statusText(m, now), fontSize = 13.sp, color = Soft)
-                    Text(
-                        if (m.hasLoc) "📍 الموقع ${timeAgo(m.locTime, now)}" else "📍 مفيش موقع لسه",
-                        fontSize = 13.sp, color = Soft,
-                    )
+                    if (onInfo != null) {
+                        Text(statusText(m, now), fontSize = 13.sp, color = Soft)
+                        Text(
+                            if (m.hasLoc) "📍 الموقع ${timeAgo(m.locTime, now)}" else "📍 مفيش موقع لسه",
+                            fontSize = 12.sp, color = Soft,
+                        )
+                    } else {
+                        Text(if (m.online(now)) "🟢 متصل" else "⚪ بعيد", fontSize = 13.sp, color = Soft)
+                    }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillAction("💬 كلّمه", Violet, onChat, Modifier.weight(1f))
-                PillAction("📣 نادي", Pink, onCall, Modifier.weight(1f))
-                PillAction("🗺️ فين", Teal, onMap, Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                IconAction(AppIcons.Chat, "رسالة", Violet, onChat, size = 50.dp)
+                IconAction(Icons.Filled.Call, "مكالمة", Teal, onCall, size = 50.dp)
+                IconAction(AppIcons.Speaker, "نادي", Pink, onNudge, size = 50.dp)
+                IconAction(AppIcons.Map, "فين؟", Orange, onMap, size = 50.dp)
             }
-            if (m.ringerMode == 0 || m.ringerMode == 1) {
+            if (onFixRinger != null && (m.ringerMode == 0 || m.ringerMode == 1)) {
                 PillAction("🔊 رجّع صوته لوضعه الطبيعي", Orange, onFixRinger, Modifier.fillMaxWidth())
             }
         }
@@ -211,7 +215,9 @@ fun ChildHome(vm: AppViewModel, me: Member) {
     var showPin by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     val upd by vm.update.collectAsState()
-    val updProgress by vm.updateProgress.collectAsState()
+    val startCall = rememberStartCall(me, members)
+    val receipts by vm.receipts.collectAsState()
+    val unread = unreadCount(events, receipts[me.id], me.id)
 
     Column(Modifier.fillMaxSize()) {
         GradientHeader {
@@ -221,6 +227,9 @@ fun ChildHome(vm: AppViewModel, me: Member) {
                 Column(Modifier.weight(1f)) {
                     Text("أهلاً يا ${me.name}! 👋", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
                     Text("عيلتك بتحبك 💜", color = Color.White.copy(alpha = 0.95f), fontSize = 15.sp)
+                }
+                IconButton(onClick = { vm.screen.value = Screen.KidSettings }) {
+                    Icon(Icons.Filled.Settings, contentDescription = "الإعدادات", tint = Color.White)
                 }
                 Box(
                     Modifier.height(40.dp).background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
@@ -255,27 +264,35 @@ fun ChildHome(vm: AppViewModel, me: Member) {
             }
         }
 
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            modifier = Modifier.weight(1f),
+        LazyColumn(
+            Modifier.weight(1f),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(span = { GridItemSpan(2) }) {
-                BigButton(
-                    "👨‍👩‍👧‍👦 شات العيلة", { vm.screen.value = Screen.Chat("all") },
-                    Modifier.fillMaxWidth(), brush = TealBrush, height = 64.dp, fontSize = 20,
-                )
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BigButton(
+                        if (unread > 0) "💬 المحادثات ($unread)" else "💬 المحادثات",
+                        { vm.screen.value = Screen.Chats },
+                        Modifier.weight(1f), brush = TealBrush, height = 62.dp,
+                    )
+                    BigButton("📞 المكالمات", { vm.screen.value = Screen.Calls }, Modifier.weight(1f), height = 62.dp)
+                }
             }
-            item(span = { GridItemSpan(2) }) {
-                ChildUpdateRow(upd, updProgress, onCheck = { vm.checkUpdate(true) }, onInstall = { vm.downloadAndInstall() })
+            if (upd != null) {
+                item {
+                    BigButton(
+                        "🆕 في تحديث جديد — اضغط هنا", { vm.screen.value = Screen.KidSettings },
+                        Modifier.fillMaxWidth(), brush = OrangeBrush, height = 50.dp, fontSize = 15,
+                    )
+                }
             }
             items(others, key = { it.id }) { m ->
-                ChildMemberCard(
+                MemberRow(
                     m, now,
                     onChat = { vm.screen.value = Screen.Chat(m.id) },
-                    onCall = { vm.callMember(m.id); toast(ctx, "ناديت على ${m.name} 📣") },
+                    onCall = { startCall(m.id) },
+                    onNudge = { vm.callMember(m.id); toast(ctx, "ناديت على ${m.name} 📣") },
                     onMap = {
                         if (m.hasLoc) vm.screen.value = Screen.Places(m.id)
                         else toast(ctx, "مفيش موقع لـ ${m.name} لسه")
@@ -328,68 +345,5 @@ fun ChildHome(vm: AppViewModel, me: Member) {
                 }
             },
         )
-    }
-}
-
-@Composable
-private fun ChildUpdateRow(upd: Updater.Info?, progress: Int?, onCheck: () -> Unit, onInstall: () -> Unit) {
-    if (upd == null && progress == null) {
-        Surface(
-            onClick = onCheck,
-            shape = RoundedCornerShape(18.dp),
-            color = Color.White,
-            shadowElevation = 2.dp,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                "🔄 دوّر على تحديث", color = Soft, fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            )
-        }
-        return
-    }
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFFE6E0FF)),
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (progress != null) {
-                Text("⬇️ جاري تنزيل التحديث… $progress%", color = VioletDark, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth(), color = Violet)
-            } else if (upd != null) {
-                Text("🆕 في تحديث جديد v${upd.version}", color = VioletDark, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
-                BigButton("⬇️ نزّل وثبّت", onInstall, Modifier.fillMaxWidth(), brush = TealBrush, height = 44.dp, fontSize = 14)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ChildMemberCard(m: Member, now: Long, onChat: () -> Unit, onCall: () -> Unit, onMap: () -> Unit) {
-    val c = m.composeColor()
-    Card(
-        shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(4.dp),
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(vertical = 16.dp, horizontal = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Avatar(m.emoji, c, 76.dp)
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(m.name, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val re = ringerEmoji(m)
-                if (re.isNotEmpty()) { Spacer(Modifier.width(4.dp)); Text(re, fontSize = 15.sp) }
-            }
-            Text(if (m.online(now)) "🟢 متصل" else "⚪ بعيد", fontSize = 12.sp, color = Soft)
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RoundAction("💬", Violet.copy(alpha = 0.2f), onChat)
-                RoundAction("📣", Pink.copy(alpha = 0.25f), onCall)
-                RoundAction("🗺️", Teal.copy(alpha = 0.3f), onMap)
-            }
-        }
     }
 }

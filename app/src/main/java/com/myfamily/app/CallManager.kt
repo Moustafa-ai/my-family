@@ -53,6 +53,7 @@ object CallManager {
     private val pendingRemoteIce = mutableListOf<IceCandidate>()
     private var remoteDescSet = false
     private var muted = false
+    private var connectedAt = 0L
     private var speakerOn = true
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -146,7 +147,9 @@ object CallManager {
     private fun onConnected() {
         val s = state.value
         if (s is CallUiState.Connecting) {
-            state.value = CallUiState.InCall(s.callId, s.peerId, s.peerName, s.peerEmoji, System.currentTimeMillis())
+            ringTimeoutJob?.cancel()
+            connectedAt = System.currentTimeMillis()
+            state.value = CallUiState.InCall(s.callId, s.peerId, s.peerName, s.peerEmoji, connectedAt)
         }
     }
 
@@ -157,6 +160,8 @@ object CallManager {
         peerId = toId
         callId = UUID.randomUUID().toString()
         incoming = false
+        appCtx = ctx.applicationContext
+        connectedAt = 0L
         remoteDescSet = false
         pendingRemoteIce.clear()
         try {
@@ -184,7 +189,7 @@ object CallManager {
             ringTimeoutJob?.cancel()
             ringTimeoutJob = scope.launch {
                 delay(RING_TIMEOUT_MS)
-                if (state.value is CallUiState.Connecting) endCall("محدش رد", notifyPeer = true)
+                if (state.value is CallUiState.Connecting) endCall("محدش رد", notifyPeer = true, status = "missed")
             }
         } catch (e: Throwable) {
             android.util.Log.e("CallManager", "startOutgoing failed", e)
@@ -196,11 +201,13 @@ object CallManager {
     /** لما يوصل عرض مكالمة (voip_offer) وإحنا في وضع الراحة. بيورّي شاشة القبول/الرفض بس. */
     fun incomingOffer(ctx: Context, me: String, fromId: String, fromName: String, fromEmoji: String, cid: String, sdp: String) {
         if (state.value != CallUiState.Idle) {
-            // مشغول في مكالمة تانية بالفعل: نرفض تلقائي
-            meId = me
-            peerId = fromId
-            callId = cid
-            sendSignal(type = "voip_end")
+            // مشغول في مكالمة تانية بالفعل: نرفض تلقائي من غير ما نلمس المكالمة الشغالة
+            if (cid != callId) FamilyRepo.send(
+                FamilyEvent(
+                    type = "voip_end", from = me, fromName = Prefs.name(ctx), to = fromId,
+                    callId = cid, text = "busy", ts = System.currentTimeMillis(),
+                )
+            )
             return
         }
         meId = me
@@ -208,6 +215,10 @@ object CallManager {
         callId = cid
         pendingOffer = sdp
         incoming = true
+        appCtx = ctx.applicationContext
+        connectedAt = 0L
+        remoteDescSet = false
+        pendingRemoteIce.clear()
         try {
             ensureFactory(ctx)
         } catch (e: Throwable) {
@@ -216,10 +227,12 @@ object CallManager {
             return
         }
         state.value = CallUiState.Ringing(true, cid, fromId, fromName, fromEmoji)
+        Ringer.start(ctx)
+        Notifier.showIncomingCall(ctx, fromName)
         ringTimeoutJob?.cancel()
         ringTimeoutJob = scope.launch {
             delay(RING_TIMEOUT_MS)
-            if (state.value is CallUiState.Ringing) endCall("فاتت", notifyPeer = true)
+            if (state.value is CallUiState.Ringing) endCall("فاتت", notifyPeer = true, status = "missed")
         }
     }
 
@@ -227,6 +240,7 @@ object CallManager {
         val offer = pendingOffer ?: return
         val s = state.value as? CallUiState.Ringing ?: return
         ringTimeoutJob?.cancel()
+        stopRinging()
         try {
             setAudioMode(ctx, true)
             createPeerConnection(ctx)
@@ -236,6 +250,11 @@ object CallManager {
             return
         }
         state.value = CallUiState.Connecting(callId, s.peerId, s.peerName, s.peerEmoji)
+        // لو الاتصال ما اكتملش خلال المهلة نقفل بدل ما الشاشة تفضل معلقة
+        ringTimeoutJob = scope.launch {
+            delay(RING_TIMEOUT_MS)
+            if (state.value is CallUiState.Connecting) endCall("فشل الاتصال", notifyPeer = true)
+        }
         pc?.setRemoteDescription(object : SdpObserver {
             override fun onSetSuccess() {
                 remoteDescSet = true
@@ -263,12 +282,18 @@ object CallManager {
     }
 
     fun decline() {
-        endCall("مرفوضة", notifyPeer = true)
+        endCall("مرفوضة", notifyPeer = true, status = "declined")
     }
 
     // ---------------- إشارات واردة من الطرف التاني ----------------
     fun onRemoteAnswer(cid: String, sdp: String) {
         if (cid != callId) return
+        // الطرف التاني رد: نوقف مهلة "محدش رد" ونبدأ مهلة إتمام الاتصال
+        ringTimeoutJob?.cancel()
+        ringTimeoutJob = scope.launch {
+            delay(RING_TIMEOUT_MS)
+            if (state.value is CallUiState.Connecting) endCall("فشل الاتصال", notifyPeer = true)
+        }
         pc?.setRemoteDescription(object : SdpObserver {
             override fun onSetSuccess() { remoteDescSet = true; drainRemoteIce() }
             override fun onSetFailure(e: String?) {}
@@ -292,9 +317,14 @@ object CallManager {
         pendingRemoteIce.clear()
     }
 
-    fun onRemoteEnd(cid: String) {
-        if (cid != callId) return
-        endCall("أنهى المكالمة", notifyPeer = false)
+    fun onRemoteEnd(cid: String, why: String) {
+        if (callId.isEmpty() || cid != callId) return
+        when (why) {
+            "declined" -> endCall("مرفوضة", notifyPeer = false, status = "declined")
+            "busy" -> endCall("مشغول", notifyPeer = false, status = "busy")
+            "missed" -> endCall("محدش رد", notifyPeer = false, status = "missed")
+            else -> endCall("أنهى المكالمة", notifyPeer = false, status = "cancelled")
+        }
     }
 
     // ---------------- تحكم أثناء المكالمة ----------------
@@ -314,15 +344,33 @@ object CallManager {
     }
 
     fun hangup() {
-        endCall("انتهت المكالمة", notifyPeer = true)
+        // قبل الرد: المتصل "لغى"، والمستقبِل "رفض"
+        endCall("انتهت المكالمة", notifyPeer = true, status = if (incoming) "declined" else "cancelled")
     }
 
-    private fun sendSignal(type: String, sdp: String? = null, sdpType: String? = null, ice: String? = null) {
+    private fun stopRinging() {
+        Ringer.stop()
+        appCtx?.let { Notifier.cancelIncomingCall(it) }
+    }
+
+    private fun sendSignal(type: String, sdp: String? = null, sdpType: String? = null, ice: String? = null, text: String = "") {
         if (meId.isEmpty() || peerId.isEmpty()) return
         FamilyRepo.send(
             FamilyEvent(
                 type = type, from = meId, fromName = Prefs.name(appCtx ?: return), to = peerId,
-                callId = callId, sdp = sdp, sdpType = sdpType, ice = ice, ts = System.currentTimeMillis(),
+                callId = callId, sdp = sdp, sdpType = sdpType, ice = ice, text = text, ts = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    private fun writeLog(status: String) {
+        val ctx = appCtx ?: return
+        if (meId.isEmpty() || peerId.isEmpty()) return
+        val dur = if (connectedAt > 0) ((System.currentTimeMillis() - connectedAt) / 1000).toInt() else 0
+        FamilyRepo.send(
+            FamilyEvent(
+                type = "calllog", from = meId, fromName = Prefs.name(ctx), to = peerId,
+                text = status, durationSec = dur, callId = callId, ts = System.currentTimeMillis(),
             )
         )
     }
@@ -342,9 +390,14 @@ object CallManager {
         }
     }
 
-    private fun endCall(reason: String, notifyPeer: Boolean) {
+    private fun endCall(reason: String, notifyPeer: Boolean, status: String = "failed") {
+        if (callId.isEmpty()) return // المكالمة اتقفلت بالفعل
         ringTimeoutJob?.cancel()
-        if (notifyPeer && peerId.isNotEmpty() && callId.isNotEmpty()) sendSignal(type = "voip_end")
+        stopRinging()
+        if (notifyPeer && peerId.isNotEmpty()) sendSignal(type = "voip_end", text = status)
+        // المتصل بس هو اللي بيكتب سجل المكالمة، عشان ما يتكتبش مرتين
+        if (!incoming) writeLog(if (connectedAt > 0) "answered" else status)
+        connectedAt = 0L
         try { pc?.close() } catch (_: Exception) {}
         try { pc?.dispose() } catch (_: Exception) {}
         pc = null

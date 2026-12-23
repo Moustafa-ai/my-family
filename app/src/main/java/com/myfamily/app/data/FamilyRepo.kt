@@ -6,6 +6,8 @@ import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.SetOptions
 import com.myfamily.app.Crypto
 import org.json.JSONObject
 import kotlinx.coroutines.channels.awaitClose
@@ -177,7 +179,8 @@ object FamilyRepo {
                     text = j.optString("t", "")
                     lat = if (j.has("la")) j.getDouble("la") else null
                     lng = if (j.has("ln")) j.getDouble("ln") else null
-                    if (j.has("v")) { voice = j.getString("v"); dur = j.optInt("d", 0) }
+                    if (j.has("v")) voice = j.getString("v")
+                    dur = j.optInt("d", 0)
                     callId = j.optString("cid", "")
                     if (j.has("sdp")) sdp = j.getString("sdp")
                     if (j.has("sdpt")) sdpType = j.getString("sdpt")
@@ -204,13 +207,14 @@ object FamilyRepo {
             sdp = sdp,
             sdpType = sdpType,
             ice = ice,
+            pending = metadata.hasPendingWrites(),
         )
     }
 
     /** كل الأحداث من وقت معيّن (للشاشة). */
     fun eventsFlow(since: Long): Flow<List<FamilyEvent>> = callbackFlow {
         val reg = db.collection("events").whereGreaterThan("ts", since).orderBy("ts")
-            .addSnapshotListener { s, e ->
+            .addSnapshotListener(MetadataChanges.INCLUDE) { s, e ->
                 if (e != null) { Log.w(TAG, "events listener", e); return@addSnapshotListener }
                 if (s == null) return@addSnapshotListener
                 trySend(s.documents.mapNotNull { it.toEvent() })
@@ -238,7 +242,8 @@ object FamilyRepo {
         val payload = JSONObject().put("t", ev.text)
         ev.lat?.let { payload.put("la", it) }
         ev.lng?.let { payload.put("ln", it) }
-        ev.voice?.let { payload.put("v", it).put("d", ev.durationSec) }
+        ev.voice?.let { payload.put("v", it) }
+        if (ev.durationSec > 0) payload.put("d", ev.durationSec)
         if (ev.callId.isNotEmpty()) payload.put("cid", ev.callId)
         ev.sdp?.let { payload.put("sdp", it) }
         ev.sdpType?.let { payload.put("sdpt", it) }
@@ -254,6 +259,33 @@ object FamilyRepo {
             return // مفيش مفتاح تشفير دلوقتي؛ أمان الصوت أهم من إرساله بالغلط من غير تشفير
         }
         db.collection("events").add(data).addOnFailureListener { Log.w(TAG, "send failed", it) }
+    }
+
+    // ---------- اتشافت / اتسمع ----------
+    fun receiptsFlow(): Flow<Map<String, Receipt>> = callbackFlow {
+        val reg = db.collection("receipts").addSnapshotListener { s, e ->
+            if (e != null) { Log.w(TAG, "receipts listener", e); return@addSnapshotListener }
+            if (s == null) return@addSnapshotListener
+            trySend(s.documents.associate { d ->
+                val seen = (d.get("seen") as? Map<*, *>).orEmpty().entries
+                    .associate { (k, v) -> k.toString() to ((v as? Number)?.toLong() ?: 0L) }
+                val heard = (d.get("heard") as? Map<*, *>).orEmpty().keys.map { it.toString() }.toSet()
+                d.id to Receipt(seen, heard)
+            })
+        }
+        awaitClose { reg.remove() }
+    }
+
+    fun markSeen(me: String, thread: String, ts: Long) {
+        db.collection("receipts").document(me)
+            .set(mapOf("seen" to mapOf(thread to ts)), SetOptions.merge())
+            .addOnFailureListener { Log.w(TAG, "markSeen failed", it) }
+    }
+
+    fun markHeard(me: String, eventId: String) {
+        db.collection("receipts").document(me)
+            .set(mapOf("heard" to mapOf(eventId to true)), SetOptions.merge())
+            .addOnFailureListener { Log.w(TAG, "markHeard failed", it) }
     }
 
     /** مسح شفاف: بيشيل المحتوى فعلياً ويسيب علامة "اتمسحت" يشوفها الكل، زي واتساب بالظبط. */

@@ -68,6 +68,8 @@ fun SettingsScreen(vm: AppViewModel, me: Member) {
 
         AppLockCard()
 
+        AppearanceCards()
+
         SettingCard("👨‍👩‍👧 أفراد العيلة") {
             members.forEach { m ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
@@ -133,7 +135,7 @@ fun SettingsScreen(vm: AppViewModel, me: Member) {
 }
 
 @Composable
-private fun SettingCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -143,6 +145,30 @@ private fun SettingCard(title: String, content: @Composable ColumnScope.() -> Un
             Text(title, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Ink)
             content()
         }
+    }
+}
+
+// ============================ إعدادات الأولاد (من غير كود) ============================
+@Composable
+fun KidSettingsScreen(vm: AppViewModel, me: Member) {
+    val ctx = LocalContext.current
+    val permsOk = remember { Perms.allGood(ctx) }
+    val version = remember {
+        try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
+    }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        SettingCard("🔐 الأذونات") {
+            Text(
+                if (permsOk) "✅ كله تمام" else "⚠️ في أذونات ناقصة",
+                color = if (permsOk) Soft else Red, fontSize = 14.sp,
+            )
+            BigButton("افتح قائمة الأذونات", { vm.screen.value = Screen.Permissions }, Modifier.fillMaxWidth(), height = 50.dp, fontSize = 16)
+        }
+        UpdateCard(vm, version, me)
+        AppearanceCards()
     }
 }
 
@@ -162,6 +188,11 @@ fun PermissionsScreen(vm: AppViewModel) {
     val locLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { tick++ }
     val bgLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+    val micOk = remember(tick) {
+        androidx.core.content.ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
 
     val locOk = remember(tick) { Perms.hasLocation(ctx) }
     val bgOk = remember(tick) { Perms.hasBackground(ctx) }
@@ -191,6 +222,9 @@ fun PermissionsScreen(vm: AppViewModel) {
         }
         PermRow("3️⃣ 🔔", "الإشعارات", "عشان توصلك الرسائل.", notifOk, "السماح") {
             if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        PermRow("🎤", "الميكروفون", "للرسايل الصوتية والمكالمات.", micOk, "السماح") {
+            micLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
         PermRow(
             "4️⃣ 🔋", "عدم تقييد البطارية", "اختار \"السماح\" عشان النظام ما يقفلش التطبيق في الخلفية.", batOk, "ضبط",
@@ -270,7 +304,7 @@ private fun UpdateCard(vm: AppViewModel, version: String, me: Member) {
             BigButton("🔎 دوّر على تحديث", { vm.checkUpdate(true) }, Modifier.fillMaxWidth(), height = 50.dp, fontSize = 16)
         }
         status?.let { Text(it, color = Ink, fontSize = 13.sp) }
-        Text(
+        if (me.isParent) Text(
             "تحديث أجهزة العيلة التانية من غير ما تمسكها: بتنزّل النسخة الجديدة لوحدها، وعلى أندرويد 12+ بتتثبت من غير ضغطة بعد أول تحديث (شاومي وهواوي ممكن يطلبوا ضغطة \"تحديث\").",
             color = Soft, fontSize = 12.sp,
         )
@@ -280,7 +314,7 @@ private fun UpdateCard(vm: AppViewModel, version: String, me: Member) {
                 "📲 حدّث أجهزة العيلة", { vm.sendUpdateCommand(); toast(ctx, "اتبعت أمر التحديث 📲") },
                 Modifier.fillMaxWidth(), brush = OrangeBrush, height = 50.dp, fontSize = 16,
             )
-        } else {
+        } else if (me.isParent) {
             Text("تحديث أجهزة العيلة عن بعد متاح للأدمن بس.", color = Soft, fontSize = 12.sp)
         }
     }

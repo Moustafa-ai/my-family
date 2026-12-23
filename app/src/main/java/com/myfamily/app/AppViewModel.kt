@@ -13,6 +13,7 @@ import com.myfamily.app.data.FamilyEvent
 import com.myfamily.app.data.FamilyRepo
 import com.myfamily.app.data.Member
 import com.myfamily.app.data.Prefs
+import com.myfamily.app.data.Receipt
 import com.myfamily.app.ui.MemberColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +23,9 @@ import kotlinx.coroutines.launch
 sealed interface Screen {
     data object Home : Screen
     data class Chat(val to: String) : Screen
+    data object Chats : Screen
+    data object Calls : Screen
+    data object KidSettings : Screen
     data class Places(val focus: String?) : Screen
     data object Settings : Screen
     data object Permissions : Screen
@@ -35,6 +39,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val membersLoaded = MutableStateFlow(false)
     val events = MutableStateFlow<List<FamilyEvent>>(emptyList())
     val myId = MutableStateFlow(Prefs.memberId(ctx))
+    val receipts = MutableStateFlow<Map<String, Receipt>>(emptyMap())
     val screen = MutableStateFlow<Screen>(Screen.Home)
     val busy = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
@@ -95,6 +100,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             FamilyRepo.eventsFlow(System.currentTimeMillis() - 30L * 24 * 3600_000)
                 .catch { }.collect { events.value = it }
         }
+        jobs += viewModelScope.launch {
+            FamilyRepo.receiptsFlow().catch { }.collect { receipts.value = it }
+        }
     }
 
     // ---------- الدخول ----------
@@ -135,6 +143,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         jobs.clear()
         members.value = emptyList()
         events.value = emptyList()
+        receipts.value = emptyMap()
         membersLoaded.value = false
         myId.value = ""
         permsDone.value = false
@@ -209,6 +218,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 text = "🎤 رسالة صوتية", voice = b64, durationSec = durationSec, ts = System.currentTimeMillis(),
             )
         )
+    }
+
+    fun markSeen(thread: String, ts: Long) {
+        val id = myId.value
+        if (id.isEmpty() || (receipts.value[id]?.seen?.get(thread) ?: 0L) >= ts) return
+        FamilyRepo.markSeen(id, thread, ts)
+    }
+
+    fun markHeard(eventId: String) {
+        val id = myId.value
+        if (id.isEmpty() || receipts.value[id]?.heard?.contains(eventId) == true) return
+        FamilyRepo.markHeard(id, eventId)
     }
 
     fun deleteMessage(id: String) = FamilyRepo.deleteEvent(id)

@@ -17,6 +17,18 @@ object Prefs {
     fun lockEnabled(c: Context): Boolean = sp(c).getBoolean("lock", false)
     fun setLockEnabled(c: Context, v: Boolean) { sp(c).edit().putBoolean("lock", v).apply() }
 
+    fun theme(c: Context): Int = sp(c).getInt("theme", 0)
+    fun setTheme(c: Context, v: Int) { sp(c).edit().putInt("theme", v).apply() }
+    /** خلفية الشات: 0..n جاهزة، -1 صورة من الموبايل. */
+    fun chatBg(c: Context): Int = sp(c).getInt("chatBg", 0)
+    fun setChatBg(c: Context, v: Int) { sp(c).edit().putInt("chatBg", v).apply() }
+    /** "" = رنة الموبايل، "file" = ملف صوت محفوظ، غير كده URI لرنة من رنات الموبايل. */
+    fun ringtone(c: Context): String = sp(c).getString("ringtone", "") ?: ""
+    fun ringtoneName(c: Context): String = sp(c).getString("ringtoneName", "") ?: ""
+    fun setRingtone(c: Context, v: String, name: String) {
+        sp(c).edit().putString("ringtone", v).putString("ringtoneName", name).apply()
+    }
+
     fun setMember(c: Context, id: String, role: String, name: String) {
         sp(c).edit().putString("member", id).putString("role", role).putString("name", name).apply()
     }

@@ -8,6 +8,7 @@ class MyFamilyApp : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashReporter.install(this)
+        com.myfamily.app.ui.themeIndex = com.myfamily.app.data.Prefs.theme(this)
         Notifier.ensureChannels(this)
         Crypto.init(this)
         Thread { Crypto.warm() }.start()

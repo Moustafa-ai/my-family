@@ -13,6 +13,8 @@ object Notifier {
     const val CH_SVC = "service_v1"
     const val CH_MSG = "messages_v1"
     const val CH_ALERT = "alerts_v1"
+    const val CH_CALL = "calls_v1"
+    const val ID_CALL = 3
     const val ID_SERVICE = 1
     const val ID_ALERT = 2
 
@@ -37,6 +39,47 @@ object Notifier {
                 setBypassDnd(true)
             }
         )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_CALL, "المكالمات", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(null, null) // الرنة بيشغلها Ringer
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+        )
+    }
+
+    fun showIncomingCall(c: Context, name: String) {
+        val i = Intent(c, CallActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val pi = PendingIntent.getActivity(c, 888, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(c, CH_CALL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("📞 $name بيتصل بيك")
+            .setContentText("اضغط عشان تردّ")
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setContentIntent(pi)
+            .setFullScreenIntent(pi, true)
+            .build()
+        notify(c, ID_CALL, n)
+    }
+
+    fun cancelIncomingCall(c: Context) {
+        try { c.getSystemService(NotificationManager::class.java).cancel(ID_CALL) } catch (_: Exception) {}
+    }
+
+    fun showMissedCall(c: Context, ev: FamilyEvent) {
+        val n = NotificationCompat.Builder(c, CH_MSG)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("📞 مكالمة فائتة من ${ev.fromName}")
+            .setContentText("اضغط عشان تكلمه")
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(openApp(c, ev.from))
+            .build()
+        notify(c, 400 + (ev.from.hashCode() and 0x0FFFFFFF) % 100000, n)
     }
 
     fun openApp(c: Context, target: String): PendingIntent {

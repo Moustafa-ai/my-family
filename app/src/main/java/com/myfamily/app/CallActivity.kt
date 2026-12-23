@@ -2,9 +2,6 @@ package com.myfamily.app
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.media.AudioManager
-import android.media.Ringtone
-import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -42,8 +39,6 @@ import com.myfamily.app.ui.MyFamilyTheme
 import kotlinx.coroutines.delay
 
 class CallActivity : ComponentActivity() {
-    private var ringtone: Ringtone? = null
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 27) {
@@ -66,51 +61,15 @@ class CallActivity : ComponentActivity() {
             }
         }
     }
-
-    override fun onDestroy() {
-        stopRing()
-        if (CallManager.state.value is CallUiState.Ringing) CallManager.decline()
-        super.onDestroy()
-    }
-
-    fun startRing() {
-        if (ringtone?.isPlaying == true) return
-        try {
-            val uri = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_RINGTONE)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            val r = RingtoneManager.getRingtone(this, uri)
-            ringtone = r
-            r.audioAttributes = android.media.AudioAttributes.Builder()
-                .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-            r.play()
-            (getSystemService(AUDIO_SERVICE) as AudioManager).let {
-                try { (getSystemService(android.content.Context.VIBRATOR_SERVICE) as? android.os.Vibrator)
-                    ?.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 700, 500), 0)) } catch (_: Exception) {}
-            }
-        } catch (_: Exception) {
-        }
-    }
-
-    fun stopRing() {
-        try { ringtone?.stop() } catch (_: Exception) {}
-        ringtone = null
-        try { (getSystemService(android.content.Context.VIBRATOR_SERVICE) as? android.os.Vibrator)?.cancel() } catch (_: Exception) {}
-    }
 }
+// الرنة بيديرها CallManager (Ringer)، فمش مرتبطة بفتح الشاشة دي
 
 @Composable
 private fun CallScreen(onFinish: () -> Unit) {
     val ctx = LocalContext.current
-    val activity = ctx as CallActivity
     val state by CallManager.state.collectAsState()
 
     LaunchedEffect(state) {
-        when (val s = state) {
-            is CallUiState.Ringing -> if (s.incoming) activity.startRing() else activity.stopRing()
-            else -> activity.stopRing()
-        }
         if (state is CallUiState.Idle) onFinish()
     }
 
