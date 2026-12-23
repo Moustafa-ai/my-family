@@ -11,13 +11,17 @@ import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.myfamily.app.data.FamilyEvent
 import com.myfamily.app.data.FamilyRepo
+import com.myfamily.app.data.LiveActivity
 import com.myfamily.app.data.Member
 import com.myfamily.app.data.Prefs
 import com.myfamily.app.data.Receipt
 import com.myfamily.app.ui.MemberColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 sealed interface Screen {
@@ -25,7 +29,6 @@ sealed interface Screen {
     data class Chat(val to: String) : Screen
     data object Chats : Screen
     data object Calls : Screen
-    data object KidSettings : Screen
     data class Places(val focus: String?) : Screen
     data object Settings : Screen
     data object Permissions : Screen
@@ -40,6 +43,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val events = MutableStateFlow<List<FamilyEvent>>(emptyList())
     val myId = MutableStateFlow(Prefs.memberId(ctx))
     val receipts = MutableStateFlow<Map<String, Receipt>>(emptyMap())
+    /** مين بيكتب أو بيسجّل دلوقتي (id ← فين وإيه). */
+    val activities = MutableStateFlow<Map<String, LiveActivity>>(emptyMap())
+    private val rawEvents = MutableStateFlow<List<FamilyEvent>>(emptyList())
+    private val lastActAt = HashMap<String, Long>()
+    private val actExpiry = HashMap<String, Job>()
+    private var firstReceipts = true
     val screen = MutableStateFlow<Screen>(Screen.Home)
     val busy = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
@@ -52,6 +61,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val jobs = mutableListOf<Job>()
 
     init {
+        // اللي الابن مسحه بيتشال من عنده ومن عند إخواته، والأهل بيفضلوا شايفينه
+        viewModelScope.launch {
+            combine(rawEvents, myId, members) { list, id, ms ->
+                val parent = ms.firstOrNull { it.id == id }?.isParent == true
+                if (parent) list else list.map {
+                    if (!it.hidden || it.deleted) it
+                    else it.copy(text = "🗑️ الرسالة اتمسحت", lat = null, lng = null, voice = null, deleted = true)
+                }
+            }.collect { events.value = it }
+        }
         if (authed.value) {
             startListening()
             checkUpdate(false)
@@ -98,10 +117,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         jobs += viewModelScope.launch {
             FamilyRepo.eventsFlow(System.currentTimeMillis() - 30L * 24 * 3600_000)
-                .catch { }.collect { events.value = it }
+                .catch { }.collect { rawEvents.value = it }
         }
         jobs += viewModelScope.launch {
-            FamilyRepo.receiptsFlow().catch { }.collect { receipts.value = it }
+            FamilyRepo.receiptsFlow().catch { }.collect { receipts.value = it; updateActivities(it) }
         }
     }
 
@@ -142,8 +161,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         jobs.forEach { it.cancel() }
         jobs.clear()
         members.value = emptyList()
+        rawEvents.value = emptyList()
         events.value = emptyList()
         receipts.value = emptyMap()
+        activities.value = emptyMap()
+        lastActAt.clear()
+        firstReceipts = true
         membersLoaded.value = false
         myId.value = ""
         permsDone.value = false
@@ -232,7 +255,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         FamilyRepo.markHeard(id, eventId)
     }
 
-    fun deleteMessage(id: String) = FamilyRepo.deleteEvent(id)
+    /** الأهل يمسحوا أي رسالة عند الكل. الابن يمسح رسالته بس، وبتفضل ظاهرة للأهل. */
+    fun deleteMessage(id: String) {
+        val m = me() ?: return
+        val ev = rawEvents.value.firstOrNull { it.id == id } ?: return
+        if (m.isParent) FamilyRepo.deleteEvent(id)
+        else if (ev.from == m.id) FamilyRepo.hideEvent(id)
+    }
+
+    fun setActivity(thread: String, kind: String) {
+        val id = myId.value
+        if (id.isNotEmpty()) FamilyRepo.setActivity(id, thread, kind)
+    }
+
+    // بنعتمد على وقت وصول التحديث على الجهاز ده، مش على ساعة الجهاز التاني
+    private fun updateActivities(map: Map<String, Receipt>) {
+        for ((id, r) in map) {
+            if (id == myId.value || lastActAt[id] == r.actAt) continue
+            lastActAt[id] = r.actAt
+            if (firstReceipts) continue
+            actExpiry.remove(id)?.cancel()
+            if (r.actKind.isEmpty()) activities.update { it - id }
+            else {
+                activities.update { it + (id to LiveActivity(r.actThread, r.actKind)) }
+                actExpiry[id] = viewModelScope.launch { delay(9_000); activities.update { it - id } }
+            }
+        }
+        firstReceipts = false
+    }
 
     fun sendMsg(text: String, to: String, withLoc: Boolean = false) {
         val m = me() ?: return

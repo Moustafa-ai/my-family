@@ -38,6 +38,7 @@ fun ChatsScreen(vm: AppViewModel, me: Member) {
     val members by vm.members.collectAsState()
     val events by vm.events.collectAsState()
     val receipts by vm.receipts.collectAsState()
+    val activities by vm.activities.collectAsState()
     val now = rememberNow()
     val seen = receipts[me.id]?.seen ?: emptyMap()
     val byThread = events.filter { it.type == "msg" || it.type == "call" || it.type == "calllog" }
@@ -67,9 +68,10 @@ fun ChatsScreen(vm: AppViewModel, me: Member) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(c.title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Ink, maxLines = 1)
+                    val live = liveText(activities, members, me.id, c.to)
                     Text(
-                        preview(c.last, me), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        color = if (c.unread > 0) Ink else Soft,
+                        live ?: preview(c.last, me), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = if (live != null) Teal else if (c.unread > 0) Ink else Soft,
                         fontWeight = if (c.unread > 0) FontWeight.Bold else FontWeight.Normal,
                     )
                 }

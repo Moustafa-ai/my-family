@@ -216,6 +216,8 @@ fun ChildHome(vm: AppViewModel, me: Member) {
     var showMenu by remember { mutableStateOf(false) }
     val upd by vm.update.collectAsState()
     val startCall = rememberStartCall(me, members)
+    val updProgress by vm.updateProgress.collectAsState()
+    val updStatus by vm.updateStatus.collectAsState()
     val receipts by vm.receipts.collectAsState()
     val unread = unreadCount(events, receipts[me.id], me.id)
 
@@ -227,9 +229,6 @@ fun ChildHome(vm: AppViewModel, me: Member) {
                 Column(Modifier.weight(1f)) {
                     Text("أهلاً يا ${me.name}! 👋", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
                     Text("عيلتك بتحبك 💜", color = Color.White.copy(alpha = 0.95f), fontSize = 15.sp)
-                }
-                IconButton(onClick = { vm.screen.value = Screen.KidSettings }) {
-                    Icon(Icons.Filled.Settings, contentDescription = "الإعدادات", tint = Color.White)
                 }
                 Box(
                     Modifier.height(40.dp).background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
@@ -279,12 +278,22 @@ fun ChildHome(vm: AppViewModel, me: Member) {
                     BigButton("📞 المكالمات", { vm.screen.value = Screen.Calls }, Modifier.weight(1f), height = 62.dp)
                 }
             }
-            if (upd != null) {
+            val info = upd
+            if (info != null) {
                 item {
-                    BigButton(
-                        "🆕 في تحديث جديد — اضغط هنا", { vm.screen.value = Screen.KidSettings },
-                        Modifier.fillMaxWidth(), brush = OrangeBrush, height = 50.dp, fontSize = 15,
-                    )
+                    val p = updProgress
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (p != null) {
+                            Text("⬇️ جاري تنزيل التحديث… $p%", color = VioletDark, fontWeight = FontWeight.Bold)
+                            LinearProgressIndicator(progress = { p / 100f }, modifier = Modifier.fillMaxWidth(), color = Violet)
+                        } else {
+                            BigButton(
+                                "🆕 في تحديث جديد — نزّل وثبّت", { vm.downloadAndInstall() },
+                                Modifier.fillMaxWidth(), brush = OrangeBrush, height = 50.dp, fontSize = 15,
+                            )
+                        }
+                        updStatus?.let { Text(it, color = Ink, fontSize = 13.sp) }
+                    }
                 }
             }
             items(others, key = { it.id }) { m ->

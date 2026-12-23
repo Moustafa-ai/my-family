@@ -148,30 +148,6 @@ internal fun SettingCard(title: String, content: @Composable ColumnScope.() -> U
     }
 }
 
-// ============================ إعدادات الأولاد (من غير كود) ============================
-@Composable
-fun KidSettingsScreen(vm: AppViewModel, me: Member) {
-    val ctx = LocalContext.current
-    val permsOk = remember { Perms.allGood(ctx) }
-    val version = remember {
-        try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
-    }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        SettingCard("🔐 الأذونات") {
-            Text(
-                if (permsOk) "✅ كله تمام" else "⚠️ في أذونات ناقصة",
-                color = if (permsOk) Soft else Red, fontSize = 14.sp,
-            )
-            BigButton("افتح قائمة الأذونات", { vm.screen.value = Screen.Permissions }, Modifier.fillMaxWidth(), height = 50.dp, fontSize = 16)
-        }
-        UpdateCard(vm, version, me)
-        AppearanceCards()
-    }
-}
-
 // ============================ الصلاحيات ============================
 @Composable
 fun PermissionsScreen(vm: AppViewModel) {

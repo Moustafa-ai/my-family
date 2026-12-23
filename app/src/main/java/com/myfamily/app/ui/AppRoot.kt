@@ -68,8 +68,6 @@ private fun Shell(vm: AppViewModel, me: Member) {
         if (permsDone) vm.screen.value = if (cur is Screen.Chat) Screen.Chats else Screen.Home
     }
 
-    val isTab = cur is Screen.Home || cur is Screen.Chats || cur is Screen.Calls ||
-        cur is Screen.Places || cur is Screen.Settings
     Scaffold(
         containerColor = Bg,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -80,14 +78,15 @@ private fun Shell(vm: AppViewModel, me: Member) {
                     is Screen.Chats -> "المحادثات"
                     is Screen.Calls -> "المكالمات"
                     is Screen.Places -> "الخريطة"
-                    is Screen.Settings, is Screen.KidSettings -> "الإعدادات"
+                    is Screen.Settings -> "الإعدادات"
                     else -> "الأذونات"
                 }
                 TopBar(title, onBack = if (permsDone) ({ vm.screen.value = Screen.Home }) else null)
             }
         },
         bottomBar = {
-            if (me.isParent && isTab) ParentNav(vm, me, cur) { vm.screen.value = it }
+            // الشريط ثابت في كل الشاشات بعد تظبيط الأذونات
+            if (permsDone) AppNav(vm, me, cur) { vm.screen.value = it }
         },
     ) { pad ->
         Box(Modifier.padding(pad).consumeWindowInsets(pad).fillMaxSize()) {
@@ -98,7 +97,6 @@ private fun Shell(vm: AppViewModel, me: Member) {
                 Screen.Settings -> SettingsScreen(vm, me)
                 Screen.Chats -> ChatsScreen(vm, me)
                 Screen.Calls -> CallsScreen(vm, me)
-                Screen.KidSettings -> KidSettingsScreen(vm, me)
                 Screen.Permissions -> PermissionsScreen(vm)
             }
         }
@@ -125,20 +123,24 @@ private fun TopBar(title: String, onBack: (() -> Unit)?) {
 }
 
 @Composable
-private fun ParentNav(vm: AppViewModel, me: Member, cur: Screen, go: (Screen) -> Unit) {
+private fun AppNav(vm: AppViewModel, me: Member, cur: Screen, go: (Screen) -> Unit) {
     val events by vm.events.collectAsState()
     val receipts by vm.receipts.collectAsState()
     val unread = unreadCount(events, receipts[me.id], me.id)
     NavigationBar(containerColor = Color.White) {
-        val items = listOf(
+        val items = listOfNotNull(
             Triple(Icons.Filled.Home, "الرئيسية", Screen.Home as Screen),
             Triple(AppIcons.Chat, "الشات", Screen.Chats as Screen),
             Triple(Icons.Filled.Call, "المكالمات", Screen.Calls as Screen),
             Triple(AppIcons.Map, "الخريطة", Screen.Places(null) as Screen),
-            Triple(Icons.Filled.Settings, "الإعدادات", Screen.Settings as Screen),
+            if (me.isParent) Triple(Icons.Filled.Settings, "الإعدادات", Screen.Settings as Screen) else null,
         )
         items.forEach { (icon, label, target) ->
-            val selected = if (target is Screen.Places) cur is Screen.Places else cur == target
+            val selected = when (target) {
+                is Screen.Places -> cur is Screen.Places
+                Screen.Chats -> cur is Screen.Chats || cur is Screen.Chat
+                else -> cur == target
+            }
             NavigationBarItem(
                 selected = selected,
                 onClick = { go(target) },

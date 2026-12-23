@@ -51,6 +51,7 @@ import com.myfamily.app.UiState
 import com.myfamily.app.VoicePlayer
 import com.myfamily.app.VoiceRecorder
 import com.myfamily.app.data.FamilyEvent
+import com.myfamily.app.data.LiveActivity
 import com.myfamily.app.data.Member
 import com.myfamily.app.data.Prefs
 import com.myfamily.app.data.Receipt
@@ -134,6 +135,8 @@ fun ChatScreen(vm: AppViewModel, me: Member, to: String) {
     var deleteFor by remember { mutableStateOf<FamilyEvent?>(null) }
     var attach by remember { mutableStateOf(false) }
     val startCall = rememberStartCall(me, members)
+    val activities by vm.activities.collectAsState()
+    var typingNow by remember(to) { mutableStateOf(false) }
 
     val recorder = remember { VoiceRecorder(ctx) }
     var recording by remember { mutableStateOf(false) }
@@ -164,6 +167,26 @@ fun ChatScreen(vm: AppViewModel, me: Member, to: String) {
             kotlinx.coroutines.delay(1000)
             recSeconds++
         }
+    }
+
+    // "بيكتب" / "بيسجّل": بنبعتها للطرف التاني وبنجددها كل كام ثانية
+    LaunchedEffect(text) {
+        if (text.isNotBlank()) {
+            typingNow = true
+            kotlinx.coroutines.delay(5000)
+        }
+        typingNow = false
+    }
+    val myActivity = if (recording) "recording" else if (typingNow) "typing" else ""
+    LaunchedEffect(myActivity, thread) {
+        while (myActivity.isNotEmpty()) {
+            vm.setActivity(thread, myActivity)
+            kotlinx.coroutines.delay(4000)
+        }
+    }
+    DisposableEffect(myActivity.isNotEmpty(), thread) {
+        val active = myActivity.isNotEmpty()
+        onDispose { if (active) vm.setActivity(thread, "") }
     }
 
     DisposableEffect(to) {
@@ -204,7 +227,8 @@ fun ChatScreen(vm: AppViewModel, me: Member, to: String) {
                     if (to == "all") "العيلة كلها" else peer?.name ?: "", color = Color.White,
                     fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                val sub = if (to == "all") members.joinToString("، ") { it.name }
+                val live = liveText(activities, members, me.id, to)
+                val sub = live ?: if (to == "all") members.joinToString("، ") { it.name }
                 else peer?.let { statusText(it, now) } ?: ""
                 Text(sub, color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -234,6 +258,7 @@ fun ChatScreen(vm: AppViewModel, me: Member, to: String) {
                         else -> Bubble(
                             vm, me, ev, showName = to == "all", sender = byId[ev.from],
                             ticks = ticksFor(ev, me, to, thread, members, receipts),
+                            canDelete = !ev.deleted && ev.type == "msg" && (me.isParent || ev.from == me.id),
                             onDelete = { deleteFor = ev },
                         )
                     }
@@ -297,11 +322,29 @@ fun ChatScreen(vm: AppViewModel, me: Member, to: String) {
         AlertDialog(
             onDismissRequest = { deleteFor = null },
             title = { Text("تمسح الرسالة؟") },
-            text = { Text("هتفضل علامة \"الرسالة اتمسحت\" يشوفها الكل، زي واتساب بالظبط.") },
+            text = {
+                Text(
+                    when {
+                        me.isParent -> "هتتمسح عند الكل، وهيفضل مكانها علامة \"الرسالة اتمسحت\"."
+                        to == "all" -> "هتتمسح عند إخواتك، بس ماما وبابا هيفضلوا شايفينها."
+                        peer?.isParent == true -> "هتتمسح من عندك، بس ماما وبابا هيفضلوا شايفينها."
+                        else -> "هتتمسح من الشات، وهيفضل مكانها علامة إنها اتمسحت."
+                    }
+                )
+            },
             confirmButton = { TextButton(onClick = { vm.deleteMessage(ev.id); deleteFor = null }) { Text("امسح", color = Red) } },
             dismissButton = { TextButton(onClick = { deleteFor = null }) { Text("إلغاء") } },
         )
     }
+}
+
+/** "بيكتب…" أو "بيسجّل فويس…" للمحادثة دي، أو null لو مفيش. */
+fun liveText(activities: Map<String, LiveActivity>, members: List<Member>, meId: String, to: String): String? {
+    val thread = if (to == "all") "all" else threadId(meId, to)
+    val here = members.filter { it.id != meId && activities[it.id]?.thread == thread }
+    val m = here.firstOrNull() ?: return null
+    val what = if (activities[m.id]?.kind == "recording") "🎤 بيسجّل فويس…" else "✍️ بيكتب…"
+    return if (to == "all") "${m.name} $what" else what
 }
 
 // ---------------- اتبعتت / اتشافت / اتسمعت ----------------
@@ -348,7 +391,7 @@ private fun TickMark(t: Ticks, voice: Boolean) {
 @Composable
 private fun Bubble(
     vm: AppViewModel, me: Member, ev: FamilyEvent, showName: Boolean, sender: Member?,
-    ticks: Ticks?, onDelete: () -> Unit,
+    ticks: Ticks?, canDelete: Boolean, onDelete: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val mine = ev.from == me.id
@@ -366,7 +409,7 @@ private fun Bubble(
             shadowElevation = 1.dp,
             modifier = Modifier.widthIn(min = 90.dp, max = 300.dp).clip(shape).combinedClickable(
                 onClick = {},
-                onLongClick = { if (mine && !ev.deleted && ev.type == "msg") onDelete() },
+                onLongClick = { if (canDelete) onDelete() },
                 onLongClickLabel = "امسح الرسالة",
             ),
         ) {
@@ -387,6 +430,10 @@ private fun Bubble(
                 }
                 if (url != null) LinkPill("🔗 افتح اللينك") { openUrl(ctx, url) }
                 if (isAddress) LinkPill("🧭 افتح العنوان في الخرائط") { openAddress(ctx, ev.text.removePrefix("🏠 ")) }
+                if (ev.hidden && !ev.deleted) {
+                    // بتظهر للأهل بس
+                    Text("🗑️ ${ev.fromName} مسحها", color = Red, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
                 Row(
                     Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),

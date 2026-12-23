@@ -45,13 +45,19 @@ data class FamilyEvent(
     val sdpType: String? = null, // "offer" | "answer"
     val ice: String? = null,     // JSON: sdpMid/sdpMLineIndex/candidate
     val pending: Boolean = false, // لسه ما وصلتش للسيرفر
+    val hidden: Boolean = false,  // ابن مسح رسالته: مخفية عن الأولاد وظاهرة للأهل
 )
 
 /** مؤشرات "اتشافت" و"اتسمع" لفرد واحد. seen: معرّف المحادثة ← وقت آخر رسالة شافها. */
 data class Receipt(
     val seen: Map<String, Long> = emptyMap(),
     val heard: Set<String> = emptySet(),
+    val actThread: String = "", // بيكتب/بيسجّل في أنهي محادثة
+    val actKind: String = "",   // "typing" | "recording" | ""
+    val actAt: Long = 0L,
 )
+
+data class LiveActivity(val thread: String, val kind: String)
 
 fun threadId(a: String, b: String): String =
     if (a == "all" || b == "all") "all" else listOf(a, b).sorted().joinToString("_")

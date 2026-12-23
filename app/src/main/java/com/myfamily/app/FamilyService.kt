@@ -120,6 +120,7 @@ class FamilyService : Service() {
         val isParent = Prefs.role(this) == "parent"
         val forMe = ev.to == "all" || ev.to == me || (ev.to == "parents" && isParent)
         if (!forMe) return
+        if (ev.hidden && !isParent) return // رسالة اتمسحت من صاحبها
 
         val age = System.currentTimeMillis() - ev.ts
         when (ev.type) {

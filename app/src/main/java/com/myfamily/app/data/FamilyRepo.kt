@@ -208,6 +208,7 @@ object FamilyRepo {
             sdpType = sdpType,
             ice = ice,
             pending = metadata.hasPendingWrites(),
+            hidden = getBoolean("hid") ?: false,
         )
     }
 
@@ -270,7 +271,13 @@ object FamilyRepo {
                 val seen = (d.get("seen") as? Map<*, *>).orEmpty().entries
                     .associate { (k, v) -> k.toString() to ((v as? Number)?.toLong() ?: 0L) }
                 val heard = (d.get("heard") as? Map<*, *>).orEmpty().keys.map { it.toString() }.toSet()
-                d.id to Receipt(seen, heard)
+                val act = (d.get("act") as? Map<*, *>).orEmpty()
+                d.id to Receipt(
+                    seen, heard,
+                    actThread = act["t"]?.toString() ?: "",
+                    actKind = act["k"]?.toString() ?: "",
+                    actAt = (act["at"] as? Number)?.toLong() ?: 0L,
+                )
             })
         }
         awaitClose { reg.remove() }
@@ -286,6 +293,18 @@ object FamilyRepo {
         db.collection("receipts").document(me)
             .set(mapOf("heard" to mapOf(eventId to true)), SetOptions.merge())
             .addOnFailureListener { Log.w(TAG, "markHeard failed", it) }
+    }
+
+    fun setActivity(me: String, thread: String, kind: String) {
+        db.collection("receipts").document(me)
+            .set(mapOf("act" to mapOf("t" to thread, "k" to kind, "at" to System.currentTimeMillis())), SetOptions.merge())
+            .addOnFailureListener { Log.w(TAG, "setActivity failed", it) }
+    }
+
+    /** ابن بيمسح رسالته: بتختفي عند الأولاد وتفضل ظاهرة للأهل. */
+    fun hideEvent(id: String) {
+        db.collection("events").document(id).update("hid", true)
+            .addOnFailureListener { Log.w(TAG, "hideEvent failed", it) }
     }
 
     /** مسح شفاف: بيشيل المحتوى فعلياً ويسيب علامة "اتمسحت" يشوفها الكل، زي واتساب بالظبط. */

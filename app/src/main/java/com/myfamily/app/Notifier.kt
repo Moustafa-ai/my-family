@@ -93,7 +93,7 @@ object Notifier {
         NotificationCompat.Builder(c, CH_SVC)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("My Family 💜")
-            .setContentText("العيلة متصلة ببعض")
+            .setContentText("العيلة كلها بتحب بعض")
             .setOngoing(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
