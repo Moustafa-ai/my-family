@@ -9,6 +9,8 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -143,6 +145,10 @@ private fun PeerHeader(name: String, emoji: String, subtitle: String) {
 @Composable
 private fun RingingScreen(s: CallUiState.Ringing) {
     val ctx = LocalContext.current
+    // لو إذن الميكروفون لسه متمنحش، بنطلبه بدل ما نرفض المكالمة
+    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) CallManager.accept(ctx) else CallManager.decline()
+    }
     CallBg(Brush.verticalGradient(listOf(Color(0xFF6C4DFF), Color(0xFFFF5C93)))) {
         PeerHeader(s.peerName, s.peerEmoji, if (s.incoming) "📞 مكالمة واردة" else "⏳ بنجهز المكالمة…")
         Spacer(Modifier.height(48.dp))
@@ -151,7 +157,7 @@ private fun RingingScreen(s: CallUiState.Ringing) {
                 CallFab("❌", Color(0xFFFF4757)) { CallManager.decline() }
                 CallFab("✅", Color(0xFF2ED573)) {
                     val ok = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                    if (ok) CallManager.accept(ctx) else CallManager.decline()
+                    if (ok) CallManager.accept(ctx) else micLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }
             }
         }
