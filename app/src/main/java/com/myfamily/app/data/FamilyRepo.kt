@@ -158,7 +158,7 @@ object FamilyRepo {
             return FamilyEvent(
                 id = id, type = getString("type") ?: "msg", from = getString("from") ?: "",
                 fromName = getString("fromName") ?: "", to = getString("to") ?: "all",
-                text = "🗑️ الرسالة اتمسحت", ts = ts, deleted = true,
+                text = "🗑️ الرسالة اتمسحت", ts = ts, deleted = true, fileId = getString("fid") ?: "",
             )
         }
         var text = getString("text") ?: ""
@@ -170,6 +170,10 @@ object FamilyRepo {
         var sdp: String? = null
         var sdpType: String? = null
         var ice: String? = null
+        var fileId = ""
+        var fileName = ""
+        var fileSize = 0L
+        var fileMime = ""
         val enc = getString("enc")
         if (enc != null) {
             val p = Crypto.decrypt(enc)
@@ -185,6 +189,10 @@ object FamilyRepo {
                     if (j.has("sdp")) sdp = j.getString("sdp")
                     if (j.has("sdpt")) sdpType = j.getString("sdpt")
                     if (j.has("ice")) ice = j.getString("ice")
+                    fileId = j.optString("fid", "")
+                    fileName = j.optString("fn", "")
+                    fileSize = j.optLong("fs", 0L)
+                    fileMime = j.optString("fm", "")
                 } catch (_: Exception) {
                 }
             } else {
@@ -207,6 +215,7 @@ object FamilyRepo {
             sdp = sdp,
             sdpType = sdpType,
             ice = ice,
+            fileId = fileId, fileName = fileName, fileSize = fileSize, fileMime = fileMime,
             pending = metadata.hasPendingWrites(),
             hidden = getBoolean("hid") ?: false,
         )
@@ -249,10 +258,14 @@ object FamilyRepo {
         ev.sdp?.let { payload.put("sdp", it) }
         ev.sdpType?.let { payload.put("sdpt", it) }
         ev.ice?.let { payload.put("ice", it) }
+        if (ev.fileId.isNotEmpty()) {
+            payload.put("fid", ev.fileId).put("fn", ev.fileName).put("fs", ev.fileSize).put("fm", ev.fileMime)
+            data["fid"] = ev.fileId // معرّف عشوائي بس، عشان لو الرسالة اتمسحت الملف يتمسح
+        }
         val enc = Crypto.encrypt(payload.toString())
         if (enc != null) {
             data["enc"] = enc
-        } else if (ev.voice == null) {
+        } else if (ev.voice == null && ev.fileId.isEmpty()) {
             data["text"] = ev.text
             ev.lat?.let { data["lat"] = it }
             ev.lng?.let { data["lng"] = it }
@@ -293,6 +306,21 @@ object FamilyRepo {
         db.collection("receipts").document(me)
             .set(mapOf("heard" to mapOf(eventId to true)), SetOptions.merge())
             .addOnFailureListener { Log.w(TAG, "markHeard failed", it) }
+    }
+
+    // ---------- الجملة اللي تحت الاسم ----------
+    fun phrasesFlow(): Flow<PhraseSettings> = callbackFlow {
+        val reg = db.collection("config").document("phrases").addSnapshotListener { d, e ->
+            if (e != null) { Log.w(TAG, "phrases listener", e); return@addSnapshotListener }
+            val lines = (d?.get("lines") as? List<*>).orEmpty().map { it.toString() }
+            trySend(PhraseSettings(lines, (d?.getLong("days") ?: 1L).toInt()))
+        }
+        awaitClose { reg.remove() }
+    }
+
+    fun savePhrases(s: PhraseSettings) {
+        db.collection("config").document("phrases").set(mapOf("lines" to s.lines, "days" to s.days.toLong()))
+            .addOnFailureListener { Log.w(TAG, "savePhrases failed", it) }
     }
 
     fun setActivity(me: String, thread: String, kind: String) {

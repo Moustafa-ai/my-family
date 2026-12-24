@@ -99,6 +99,8 @@ fun SettingsScreen(vm: AppViewModel, me: Member) {
             )
         }
 
+        if (me.admin) PhrasesCard(vm)
+
         if (me.admin) TurnCard()
 
         UpdateCard(vm, version, me)

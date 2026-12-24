@@ -136,6 +136,7 @@ class FamilyService : Service() {
             "voip_answer" -> ev.sdp?.let { CallManager.onRemoteAnswer(ev.callId, it) }
             "voip_ice" -> ev.ice?.let { CallManager.onRemoteIce(ev.callId, it) }
             "voip_end" -> CallManager.onRemoteEnd(ev.callId, ev.text)
+            "file_req", "file_offer", "file_answer", "file_ice", "file_end" -> FileTransfer.handle(this, me, ev)
             "calllog" -> if (ev.text == "missed" || ev.text == "cancelled" || ev.text == "busy") {
                 Notifier.showMissedCall(this, ev)
             }
@@ -145,6 +146,9 @@ class FamilyService : Service() {
                 if (age < 3 * 60_000L) fireAlarm(ev) else Notifier.showMissed(this, ev)
             }
             else -> {
+                if (ev.fileId.isNotEmpty()) {
+                    if (ev.deleted) SharedFiles.remove(this, ev.fileId) else FileTransfer.want(this, me, ev)
+                }
                 val peer = if (ev.to == "all") "all" else ev.from
                 if (UiState.foreground && UiState.openThread == peer) return
                 Notifier.showMessage(this, ev)
@@ -201,6 +205,7 @@ class FamilyService : Service() {
             while (isActive) {
                 FamilyRepo.heartbeat(me, battery())
                 sendDeviceStatus()
+                FileTransfer.retryPending(this@FamilyService, me)
                 delay(4 * 60_000L)
             }
         }

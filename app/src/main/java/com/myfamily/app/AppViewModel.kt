@@ -13,10 +13,13 @@ import com.myfamily.app.data.FamilyEvent
 import com.myfamily.app.data.FamilyRepo
 import com.myfamily.app.data.LiveActivity
 import com.myfamily.app.data.Member
+import com.myfamily.app.data.PhraseSettings
 import com.myfamily.app.data.Prefs
 import com.myfamily.app.data.Receipt
 import com.myfamily.app.ui.MemberColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
@@ -49,6 +52,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val lastActAt = HashMap<String, Long>()
     private val actExpiry = HashMap<String, Job>()
     private var firstReceipts = true
+    val phrases = MutableStateFlow(PhraseSettings())
     val screen = MutableStateFlow<Screen>(Screen.Home)
     val busy = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
@@ -117,7 +121,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         jobs += viewModelScope.launch {
             FamilyRepo.eventsFlow(System.currentTimeMillis() - 30L * 24 * 3600_000)
-                .catch { }.collect { rawEvents.value = it }
+                .catch { }.collect { list ->
+                    rawEvents.value = list
+                    // رسالة اتمسحت: نمسح ملفها من الموبايل
+                    list.filter { it.deleted && it.fileId.isNotEmpty() }.forEach { SharedFiles.remove(ctx, it.fileId) }
+                }
+        }
+        jobs += viewModelScope.launch {
+            FamilyRepo.phrasesFlow().catch { }.collect { phrases.value = it }
         }
         jobs += viewModelScope.launch {
             FamilyRepo.receiptsFlow().catch { }.collect { receipts.value = it; updateActivities(it) }
@@ -262,6 +273,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (m.isParent) FamilyRepo.deleteEvent(id)
         else if (ev.from == m.id) FamilyRepo.hideEvent(id)
     }
+
+    fun savePhrases(lines: List<String>, days: Int) = FamilyRepo.savePhrases(PhraseSettings(lines, days))
+
+    fun sendFile(to: String, uri: android.net.Uri, image: Boolean) {
+        val m = me() ?: return
+        viewModelScope.launch {
+            try {
+                val i = withContext(Dispatchers.IO) { SharedFiles.import(ctx, uri, image, to) }
+                FamilyRepo.send(
+                    FamilyEvent(
+                        type = "msg", from = m.id, fromName = m.name, to = to,
+                        text = if (image) "📷 صورة" else "📄 ${i.name}",
+                        fileId = i.id, fileName = i.name, fileSize = i.size, fileMime = i.mime,
+                        ts = System.currentTimeMillis(),
+                    )
+                )
+            } catch (e: Throwable) {
+                toast(ctx, e.message ?: "معرفتش أبعت الملف")
+            }
+        }
+    }
+
+    fun downloadFile(ev: FamilyEvent) = FileTransfer.want(ctx, myId.value, ev)
 
     fun setActivity(thread: String, kind: String) {
         val id = myId.value

@@ -44,6 +44,10 @@ data class FamilyEvent(
     val sdp: String? = null,
     val sdpType: String? = null, // "offer" | "answer"
     val ice: String? = null,     // JSON: sdpMid/sdpMLineIndex/candidate
+    val fileId: String = "",      // صورة/ملف بيتنقل مباشرة بين الموبايلين
+    val fileName: String = "",
+    val fileSize: Long = 0L,
+    val fileMime: String = "",
     val pending: Boolean = false, // لسه ما وصلتش للسيرفر
     val hidden: Boolean = false,  // ابن مسح رسالته: مخفية عن الأولاد وظاهرة للأهل
 )
@@ -56,6 +60,8 @@ data class Receipt(
     val actKind: String = "",   // "typing" | "recording" | ""
     val actAt: Long = 0L,
 )
+
+data class PhraseSettings(val lines: List<String> = emptyList(), val days: Int = 1)
 
 data class LiveActivity(val thread: String, val kind: String)
 

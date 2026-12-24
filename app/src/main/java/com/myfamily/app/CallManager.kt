@@ -82,6 +82,12 @@ object CallManager {
         get() = PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
     @Volatile private var turnError = ""
 
+    /** نفس المصنع بيستخدمه نقل الملفات. */
+    fun peerFactory(ctx: Context): PeerConnectionFactory? {
+        ensureFactory(ctx)
+        return factory
+    }
+
     /** STUN + سيرفر التحويل المتسجل في الإعدادات. لو مش متاح بنكمل بالاتصال المباشر. */
     private suspend fun iceServers(): List<PeerConnection.IceServer> = try {
         turnError = ""

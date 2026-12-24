@@ -55,7 +55,7 @@ fun ParentHome(vm: AppViewModel, me: Member) {
                 Spacer(Modifier.width(14.dp))
                 Column {
                     Text("أهلاً ${me.name} 👋", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("العيلة كلها في إيدك 💜", color = Color.White.copy(alpha = 0.92f), fontSize = 14.sp)
+                    Text(dailyPhrase(vm, now), color = Color.White.copy(alpha = 0.92f), fontSize = 14.sp)
                 }
             }
         }
@@ -228,7 +228,7 @@ fun ChildHome(vm: AppViewModel, me: Member) {
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text("أهلاً يا ${me.name}! 👋", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("عيلتك بتحبك 💜", color = Color.White.copy(alpha = 0.95f), fontSize = 15.sp)
+                    Text(dailyPhrase(vm, now), color = Color.White.copy(alpha = 0.95f), fontSize = 15.sp)
                 }
                 Box(
                     Modifier.height(40.dp).background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(14.dp))

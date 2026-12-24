@@ -161,6 +161,13 @@ fun ChatScreen(vm: AppViewModel, me: Member, to: String) {
         if (granted) startRecording() else toast(ctx, "محتاجين إذن الميكروفون عشان ترسل رسالة صوتية")
     }
 
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) vm.sendFile(to, uri, image = true)
+    }
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) vm.sendFile(to, uri, image = false)
+    }
+
     LaunchedEffect(recording) {
         recSeconds = 0
         while (recording) {
@@ -283,6 +290,14 @@ fun ChatScreen(vm: AppViewModel, me: Member, to: String) {
                 Box {
                     IconAction(Icons.Filled.Add, "", Violet, { attach = true }, size = 42.dp)
                     DropdownMenu(expanded = attach, onDismissRequest = { attach = false }) {
+                        DropdownMenuItem(
+                            text = { Text("📷 صورة") },
+                            onClick = { attach = false; imagePicker.launch("image/*") },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("📄 ملف PDF") },
+                            onClick = { attach = false; pdfPicker.launch("application/pdf") },
+                        )
                         DropdownMenuItem(
                             text = { Text("ابعت موقعي") },
                             leadingIcon = { Icon(Icons.Filled.LocationOn, null, tint = Teal) },
@@ -420,7 +435,9 @@ private fun Bubble(
                         color = sender?.composeColor() ?: Violet, fontWeight = FontWeight.Bold, fontSize = 13.sp,
                     )
                 }
-                if (ev.voice != null) {
+                if (ev.fileId.isNotEmpty() && !ev.deleted) {
+                    FileBubble(ev, mine) { vm.downloadFile(ev) }
+                } else if (ev.voice != null) {
                     VoiceBubble(ev.voice, ev.durationSec) { if (!mine) vm.markHeard(ev.id) }
                 } else {
                     Text(ev.text, color = if (ev.deleted) Soft else Ink, fontSize = 16.sp)
